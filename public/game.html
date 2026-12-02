@@ -8,6 +8,7 @@
     />
     <title>Dice Chess Daily — Gauntlet</title>
     <link rel="modulepreload" href="game.js" />
+    <link rel="stylesheet" href="dice.css" />
     <style>
       :root {
         --bg: #0f172a;
@@ -316,39 +317,6 @@
         display: grid;
         gap: 0.55rem;
       }
-      .dice-tray {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.45rem;
-      }
-      .die-slot {
-        background: #0f172a;
-        border: 2px solid #475569;
-        border-radius: 10px;
-        padding: 0.35rem 0.4rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.35rem;
-        font-size: 0.82rem;
-        font-weight: 700;
-      }
-      .die-slot.playable {
-        border-color: var(--accent);
-        background: #3b1d06;
-        color: #fef3c7;
-      }
-      .die-slot.spent {
-        border-style: dashed;
-        border-color: #475569;
-        background: #1e293b;
-        color: #cbd5e1;
-      }
-      .die-slot svg {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
-      }
       .action-row {
         display: grid;
         grid-template-columns: 1fr 1.6fr;
@@ -378,13 +346,10 @@
         opacity: 0.42;
         cursor: not-allowed;
       }
-      .btn-danger {
-        border: 1px solid #ef4444;
-        border-radius: 10px;
-        padding: 0.55rem 0.85rem;
-        font-weight: 700;
-        background: #450a0a;
-        color: #fee2e2;
+      .turn-status {
+        align-self: center;
+        font-size: 0.85rem;
+        color: var(--muted);
       }
       .epitaph-box {
         background: #450a0a;
@@ -594,17 +559,18 @@
         </div>
 
         <div class="controls-panel" style="margin-top: 0.5rem">
-          <div
-            class="dice-tray"
-            id="dice-tray"
-            aria-label="Active Turn Dice"
-          ></div>
+          <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
           <div class="action-row">
             <button class="btn-secondary" id="btn-undo" type="button">
               ↩️ Undo
             </button>
-            <button class="btn-primary" id="btn-commit" type="button">
-              ✅ End Turn
+            <span class="turn-status" id="turn-status" role="status"></span>
+            <button
+              class="btn-secondary hidden"
+              id="btn-retry-turn"
+              type="button"
+            >
+              Retry turn
             </button>
           </div>
           <div class="strip" style="padding: 0.35rem 0.5rem">
@@ -613,14 +579,7 @@
               <span class="pill hidden" id="first-try-pill">⭐ First Try</span>
               <span class="pill pill-rival hidden" id="rival-pill"></span>
             </div>
-            <div style="display: flex; align-items: center; gap: 0.45rem">
-              <button class="icon-btn" id="btn-resign" type="button">
-                🏳️ Resign
-              </button>
-              <div class="clock-box" id="player-clock" aria-live="off">
-                03:00
-              </div>
-            </div>
+            <div class="clock-box" id="player-clock" aria-live="off">03:00</div>
           </div>
         </div>
       </section>
@@ -735,7 +694,7 @@
       <p style="font-size: 0.86rem">
         <strong>1. Roll &amp; Micro-moves:</strong> Each turn rolls 3 dice
         (<strong>P, N, B, R, Q, K</strong>). Play up to 3 micro-moves maximizing
-        dice used.
+        dice used. Your turn ends automatically when you have no moves left.
       </p>
       <p style="font-size: 0.86rem">
         <strong>2. Daily Opening Roll:</strong> Turn 1 of both White &amp; Black
@@ -826,30 +785,6 @@
         <h2 id="promo-title">Choose Promotion</h2>
       </div>
       <div class="promo-grid" id="promo-grid"></div>
-    </dialog>
-
-    <!-- Resign Confirmation Dialog -->
-    <dialog id="resign-dialog" closedby="any" aria-labelledby="resign-title">
-      <h2 id="resign-title">Resign Current Run?</h2>
-      <p style="font-size: 0.86rem; color: var(--muted)">
-        Resigning ends this gauntlet attempt immediately and posts your current
-        wins to today's leaderboard.
-      </p>
-      <div class="action-row">
-        <form method="dialog">
-          <button
-            class="btn-secondary"
-            style="width: 100%"
-            type="submit"
-            autofocus
-          >
-            Keep Playing
-          </button>
-        </form>
-        <button class="btn-danger" id="btn-confirm-resign" type="button">
-          🏳️ Resign Run
-        </button>
-      </div>
     </dialog>
 
     <script src="game.js" type="module"></script>

@@ -8,6 +8,7 @@
     />
     <title>Dice Chess Daily</title>
     <link rel="modulepreload" href="splash.js" />
+    <link rel="stylesheet" href="dice.css" />
     <style>
       :root {
         --bg: #0f172a;
@@ -95,29 +96,6 @@
         letter-spacing: 0.06em;
         color: var(--muted);
         font-weight: 700;
-      }
-      .dice-row {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.5rem;
-      }
-      .die-chip {
-        background: #0f172a;
-        border: 1px solid #475569;
-        border-radius: 10px;
-        padding: 0.4rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.35rem;
-        font-size: 0.85rem;
-        font-weight: 700;
-      }
-      .die-chip svg {
-        width: 22px;
-        height: 22px;
-        color: #fbbf24;
-        flex-shrink: 0;
       }
       .hunt-box {
         background: #0f172a;
@@ -235,7 +213,7 @@
         <span class="section-label"
           >Daily Opening Roll (Turn 1 for White &amp; Black)</span
         >
-        <div class="dice-row" id="dice-row"></div>
+        <div class="dice" id="dice-row"></div>
       </section>
 
       <section class="hunt-box" aria-label="Community Hunt">

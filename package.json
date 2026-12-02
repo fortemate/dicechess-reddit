@@ -11,7 +11,7 @@
   "packageManager": "npm@11.19.1",
   "scripts": {
     "build": "npm run build:client -- --minify && npm run build:server -- --minify",
-    "build:client": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2023 --format=esm --outdir=public --platform=browser src/client/splash.ts src/client/game.ts",
+    "build:client": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2023 --format=esm --outdir=public --platform=browser --loader:.svg=dataurl src/client/splash.ts src/client/game.ts",
     "build:server": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2023 --format=cjs --outfile=dist/server/index.cjs --platform=node src/server/index.ts",
     "clean": "rm -rf dist/ public/*.js*",
     "dev:local": "npm run build:client && node --experimental-strip-types --no-warnings=ExperimentalWarning src/server/local-dev.ts",
