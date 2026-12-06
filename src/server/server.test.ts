@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { deflateRawSync } from 'node:zlib';
 import {
   type Context,
   redis,
@@ -240,9 +240,8 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     const openingRoll = ['P', 'P', 'P'] as const;
     const openingMoves = ['a2a3', 'b2b3', 'c2c3'];
-    const openingKey = STANDARD_START_FEN.split(' ').slice(0, 4).join(' ');
-    const packedBook = gzipSync(
-      `${openingKey} PPP	${openingMoves.join(',')}`,
+    const packedBook = deflateRawSync(
+      `PPP\t${openingMoves.join(',')}`,
     ).toString('base64');
     const readSettings = t.mock.method(settings, 'get', async () => packedBook);
     const getBestMove = t.mock.method(DiceChess, 'getBestMove');
