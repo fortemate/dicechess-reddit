@@ -2,17 +2,25 @@
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 
-Daily survival gauntlet for **Dice Chess** inside Reddit, powered by **Devvit
-Web** (`@devvit/web`) and
-[`@fortemate/dicechess-engine`](https://github.com/fortemate/dicechess-engine),
-backed exclusively by Devvit Redis with zero external HTTP calls.
+Three dice decide which pieces you can move. Capture the opposing king and see
+how many challengers you can defeat in one run.
+
+Dice Chess Daily brings Fortemate's
+[Fire TV game](https://devpost.com/software/dice-chess-for-fire-tv) to a Reddit
+Interactive Post. The Reddit version adds a shared daily opening roll, a
+six-character survival ladder, daily ranks and rivals, a cooperative Ashby hunt,
+and spoiler-free run cards for the post's score thread. It runs on
+[Devvit Web](https://developers.reddit.com/) and Devvit Redis.
 
 ## How to Play
 
-- **Dice Chess Core**: Each turn rolls three six-sided dice (`P` Pawn, `N`
-  Knight, `B` Bishop, `R` Rook, `Q` Queen, `K` King). Play up to three
-  micro-moves maximizing the dice used. There is no check or checkmate —
-  **capture the enemy King to win immediately**.
+1. Tap **Play today's gauntlet** in the post to meet Rolly.
+2. Select a highlighted piece and a marked destination. Each die shows a piece
+   type you can move. Spend as many dice as you can. The turn sends
+   automatically once you've used all playable dice.
+3. Capture the other king to win. After a match, face the next opponent or close
+   the game and come back later. Your best run ranks for the day.
+
 - **Daily Opening Roll (`P + 2` dice)**: On turn 1 of **both White and Black**,
   the dice pool guarantees a Pawn (`P`) plus two daily-fixed dice derived
   deterministically from the `00:00 UTC` date (`Knight's Charge`,
@@ -50,8 +58,8 @@ backed exclusively by Devvit Redis with zero external HTTP calls.
     ladder strip, and celebrates new daily personal records (`🏆`).
   - **Stage Epitaphs**: Displays the percentage of daily runs eliminated on the
     upcoming boss and the last fallen hero.
-  - **1-Click Spoiler-Free Comment Card**: Copy or post a compact chronicle
-    (`🟢 / 🟡 / 💀`) to the daily post comments on demand.
+  - **Spoiler-Free Run Card**: Copy your score or choose to share it as a reply
+    in the pinned scores thread when the post has one.
 
 ## Architecture
 
@@ -65,6 +73,8 @@ backed exclusively by Devvit Redis with zero external HTTP calls.
   `splash.ts`) and interactive board & gauntlet views (`game.html`, `game.ts`,
   `avatars.ts`, `audio.ts`, `guest.ts`)
 - `public/pieces/` — CC0-1.0 vector chess piece SVGs (RhosGFX)
+- `public/boss-portraits.jpg` — original character portraits generated with
+  OpenAI ImageGen for the Reddit version
 
 See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for package and asset
 notices.
