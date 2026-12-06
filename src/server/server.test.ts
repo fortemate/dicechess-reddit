@@ -334,12 +334,23 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(resignRsp.data.run.status, 'finished');
     assert.equal(resignRsp.data.run.dailyRank, 1);
 
-    const shareRsp = await postJson<ShareCommentRsp>(Endpoint.ShareComment, {
+    const legacyPost = await postJson<ShareCommentRsp>(Endpoint.ShareComment, {
       runId: run.runId,
     });
-    assert.equal(shareRsp.status, 200);
-    assert.equal(shareRsp.data.posted, true);
+    assert.equal(legacyPost.status, 200);
+    assert.equal(legacyPost.data.posted, false);
+    assert.equal(postedComments.length, 0);
+
+    await redis.set('score-thread:t3_daily1', 't1_scores');
+    const shares = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        postJson<ShareCommentRsp>(Endpoint.ShareComment, { runId: run.runId }),
+      ),
+    );
+    assert.ok(shares.every((share) => share.status === 200));
+    assert.equal(shares.filter((share) => share.data.posted).length, 1);
     assert.equal(postedComments.length, 1);
+    assert.equal(postedComments[0]!.id, 't1_scores');
     assert.match(postedComments[0]!.text, /Ashby/);
     assert.match(postedComments[0]!.text, /Streak: 6 Wins/);
 
