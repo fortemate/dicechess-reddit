@@ -4,6 +4,7 @@ import {
   type LeaderboardEntry,
   type LeaderboardsBundle,
   type PauseRunRsp,
+  type ResignRunRsp,
   type RivalTarget,
   type RunState,
   type ShareCommentRsp,
@@ -194,6 +195,19 @@ function setupGameplayControls(): void {
 }
 
 function setupRunLifecycleControls(): void {
+  const resignDialog = document.getElementById(
+    'resign-dialog',
+  ) as HTMLDialogElement | null;
+  document
+    .getElementById('btn-resign')
+    ?.addEventListener('click', () => resignDialog?.showModal());
+  document
+    .getElementById('btn-confirm-resign')
+    ?.addEventListener('click', () => {
+      resignDialog?.close();
+      void handleResign();
+    });
+
   document.getElementById('btn-next-stage')?.addEventListener('click', () => {
     void handleStartOrAdvance(false);
   });
@@ -1085,6 +1099,24 @@ async function handlePause(): Promise<void> {
     console.error('Pause failed', err);
   } finally {
     isSubmitting = false;
+  }
+}
+
+async function handleResign(): Promise<void> {
+  if (!currentRun || isSubmitting) return;
+  isSubmitting = true;
+  try {
+    const rsp = await postJson<ResignRunRsp>(Endpoint.ResignRun, {
+      guestId: getOrCreateGuestId(),
+      runId: currentRun.runId,
+    });
+    lastOutcomeText = 'Run Resigned';
+    playSoundCue(rsp.run.isNewDailyBest ? 'new_record' : 'game_loss');
+    isSubmitting = false;
+    applyRunUpdate(rsp.run);
+  } catch (err) {
+    isSubmitting = false;
+    console.error('Resign failed', err);
   }
 }
 

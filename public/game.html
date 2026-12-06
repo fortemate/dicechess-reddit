@@ -371,6 +371,14 @@
         font-size: 0.85rem;
         color: var(--muted);
       }
+      .btn-danger {
+        border: 1px solid #ef4444;
+        border-radius: 10px;
+        padding: 0.55rem 0.85rem;
+        font-weight: 700;
+        background: #450a0a;
+        color: #fee2e2;
+      }
       .epitaph-box {
         background: #450a0a;
         border: 1px solid #ef4444;
@@ -599,7 +607,14 @@
               <span class="pill hidden" id="first-try-pill">⭐ First Try</span>
               <span class="pill pill-rival hidden" id="rival-pill"></span>
             </div>
-            <div class="clock-box" id="player-clock" aria-live="off">03:00</div>
+            <div style="display: flex; align-items: center; gap: 0.45rem">
+              <button class="icon-btn" id="btn-resign" type="button">
+                🏳️ Resign
+              </button>
+              <div class="clock-box" id="player-clock" aria-live="off">
+                03:00
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -805,6 +820,30 @@
         <h2 id="promo-title">Choose Promotion</h2>
       </div>
       <div class="promo-grid" id="promo-grid"></div>
+    </dialog>
+
+    <!-- Resign Confirmation Dialog -->
+    <dialog id="resign-dialog" closedby="any" aria-labelledby="resign-title">
+      <h2 id="resign-title">Resign Current Run?</h2>
+      <p style="font-size: 0.86rem; color: var(--muted)">
+        Resigning ends this gauntlet attempt immediately and posts your current
+        wins to today's leaderboard.
+      </p>
+      <div class="action-row">
+        <form method="dialog">
+          <button
+            class="btn-secondary"
+            style="width: 100%"
+            type="submit"
+            autofocus
+          >
+            Keep Playing
+          </button>
+        </form>
+        <button class="btn-danger" id="btn-confirm-resign" type="button">
+          🏳️ Resign Run
+        </button>
+      </div>
     </dialog>
 
     <script src="game.js" type="module"></script>
