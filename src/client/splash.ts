@@ -5,14 +5,14 @@ import {
   type LeaderboardEntry,
 } from '../shared/api.ts';
 import {
-  DIE_METADATA,
   formatUtcResetCountdown,
   getStageOpponent,
   msUntilNextUtcMidnight,
   utcDayKey,
   type DailyOpeningRoll,
 } from '../shared/daily.ts';
-import { bossAvatarSvg, diePipSvg } from './avatars.ts';
+import { bossAvatarSvg } from './avatars.ts';
+import { createDie } from './dice.ts';
 import { getOrCreateGuestId } from './guest.ts';
 
 let splashServerOffsetMs = 0;
@@ -121,17 +121,7 @@ function renderSplashStatusText(
 function renderSplashOpeningDice(openingRoll: DailyOpeningRoll): void {
   const diceRow = document.getElementById('dice-row');
   if (!diceRow) return;
-  diceRow.replaceChildren();
-  for (const face of openingRoll) {
-    const meta = DIE_METADATA[face];
-    const chip = document.createElement('div');
-    chip.className = 'die-chip';
-    chip.innerHTML = diePipSvg(face);
-    const label = document.createElement('span');
-    label.textContent = meta.label;
-    chip.appendChild(label);
-    diceRow.appendChild(chip);
-  }
+  diceRow.replaceChildren(...openingRoll.map((face) => createDie(face, 'w')));
 }
 
 function renderSplashCommunityHunt(data: GetDailyStateRsp): void {

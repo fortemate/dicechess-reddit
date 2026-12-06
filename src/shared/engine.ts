@@ -23,6 +23,11 @@ export interface ParsedBoard {
   readonly fullmoveNumber: number;
 }
 
+export interface BoardMotionStep {
+  readonly before: ReadonlyMap<string, string>;
+  readonly move: string;
+}
+
 export interface TurnView {
   readonly rolledDfen: string;
   readonly currentDfen: string;
@@ -239,6 +244,28 @@ export function getTurnView(
     remainingDice,
     terminalResult,
   };
+}
+
+/** Recover the board before each accepted move for clients replaying a turn. */
+export function replayMicroMoves(
+  baseFen: string,
+  roll: DailyOpeningRoll,
+  moves: readonly string[],
+): BoardMotionStep[] {
+  let dfen = buildRolledDfen(baseFen, roll);
+  const steps: BoardMotionStep[] = [];
+  for (const move of moves) {
+    const next = DiceChess.applyMove(
+      dfen,
+      move.slice(0, 2),
+      move.slice(2, 4),
+      move.slice(4) || undefined,
+    );
+    if (!next) return [];
+    steps.push({ before: parseFenBoard(dfen).pieces, move });
+    dfen = next;
+  }
+  return steps;
 }
 
 function classifyMoveSideEffects(

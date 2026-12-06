@@ -8,6 +8,7 @@
     />
     <title>Dice Chess Daily — Gauntlet</title>
     <link rel="modulepreload" href="game.js" />
+    <link rel="stylesheet" href="dice.css" />
     <style>
       :root {
         --bg: #0f172a;
@@ -213,6 +214,9 @@
         color: #fecaca;
       }
       .board-wrap {
+        position: relative;
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
         width: min(100%, 440px);
         margin: 0 auto;
         aspect-ratio: 1 / 1;
@@ -222,8 +226,6 @@
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
       }
       .board {
-        width: 100%;
-        height: 100%;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
         grid-template-rows: repeat(8, 1fr);
@@ -291,6 +293,25 @@
         object-fit: contain;
         pointer-events: none;
       }
+      .board.animating .sq img {
+        visibility: hidden;
+      }
+      .board-motion {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 3;
+      }
+      .board-motion img {
+        position: absolute;
+        width: 12.5%;
+        height: 12.5%;
+        padding: 0.875%;
+        object-fit: contain;
+      }
+      .board-motion .sliding-piece {
+        z-index: 1;
+      }
       .coord {
         position: absolute;
         font-size: 0.56rem;
@@ -315,39 +336,6 @@
         padding: 0.55rem 0.65rem;
         display: grid;
         gap: 0.55rem;
-      }
-      .dice-tray {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.45rem;
-      }
-      .die-slot {
-        background: #0f172a;
-        border: 2px solid #475569;
-        border-radius: 10px;
-        padding: 0.35rem 0.4rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.35rem;
-        font-size: 0.82rem;
-        font-weight: 700;
-      }
-      .die-slot.playable {
-        border-color: var(--accent);
-        background: #3b1d06;
-        color: #fef3c7;
-      }
-      .die-slot.spent {
-        border-style: dashed;
-        border-color: #475569;
-        background: #1e293b;
-        color: #cbd5e1;
-      }
-      .die-slot svg {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
       }
       .action-row {
         display: grid;
@@ -377,6 +365,11 @@
       .btn-secondary:disabled {
         opacity: 0.42;
         cursor: not-allowed;
+      }
+      .turn-status {
+        align-self: center;
+        font-size: 0.85rem;
+        color: var(--muted);
       }
       .btn-danger {
         border: 1px solid #ef4444;
@@ -594,17 +587,18 @@
         </div>
 
         <div class="controls-panel" style="margin-top: 0.5rem">
-          <div
-            class="dice-tray"
-            id="dice-tray"
-            aria-label="Active Turn Dice"
-          ></div>
+          <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
           <div class="action-row">
             <button class="btn-secondary" id="btn-undo" type="button">
               ↩️ Undo
             </button>
-            <button class="btn-primary" id="btn-commit" type="button">
-              ✅ End Turn
+            <output class="turn-status" id="turn-status"></output>
+            <button
+              class="btn-secondary hidden"
+              id="btn-retry-turn"
+              type="button"
+            >
+              Retry turn
             </button>
           </div>
           <div class="strip" style="padding: 0.35rem 0.5rem">
@@ -735,7 +729,7 @@
       <p style="font-size: 0.86rem">
         <strong>1. Roll &amp; Micro-moves:</strong> Each turn rolls 3 dice
         (<strong>P, N, B, R, Q, K</strong>). Play up to 3 micro-moves maximizing
-        dice used.
+        dice used. Your turn ends automatically when you have no moves left.
       </p>
       <p style="font-size: 0.86rem">
         <strong>2. Daily Opening Roll:</strong> Turn 1 of both White &amp; Black

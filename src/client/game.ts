@@ -19,12 +19,26 @@ import {
   getDailyThemeName,
   getStageOpponent,
   msUntilNextUtcMidnight,
+  STANDARD_START_FEN,
   utcDayKey,
   type DiePiece,
 } from '../shared/daily.ts';
-import { getTurnView, parseFenBoard, type TurnView } from '../shared/engine.ts';
+import {
+  getTurnView,
+  parseFenBoard,
+  replayMicroMoves,
+  type BoardMotionStep,
+  type Side,
+  type TurnView,
+} from '../shared/engine.ts';
 import { isSoundMuted, playSoundCue, setSoundMuted } from './audio.ts';
-import { bossAvatarSvg, diePipSvg } from './avatars.ts';
+import { bossAvatarSvg } from './avatars.ts';
+import {
+  animateBoardMoves,
+  boardMotionFinished,
+  stopBoardMotion,
+} from './board-motion.ts';
+import { createDie } from './dice.ts';
 import {
   dismissMicroGuide,
   getGuestNickname,
@@ -32,6 +46,7 @@ import {
   isMicroGuideDismissed,
   setGuestNickname,
 } from './guest.ts';
+import { PIECE_IMAGES } from './pieces.ts';
 
 type LeaderboardPeriod = 'day' | 'week' | 'month' | 'year';
 
@@ -48,6 +63,9 @@ let currentRun: RunState | null = null;
 let pendingMoves: string[] = [];
 let selectedSquare: string | null = null;
 let isSubmitting = false;
+let botReplayLabel = '';
+let turnSubmitFailed = false;
+let clockGame: RunState['activeGame'] = null;
 let clockBasePerfMs = performance.now();
 let clockElapsedAtSyncMs = 0;
 let autoTimeoutTriggered = false;
@@ -87,7 +105,7 @@ async function init(): Promise<void> {
       guestId,
       ...(guestNick ? { guestNickname: guestNick } : {}),
     });
-    applyRunUpdate(startRsp.run, startRsp.serverNowMs);
+    await applyStartResponse(startRsp);
   } catch (err) {
     console.error('Failed to bootstrap game', err);
     const sub = document.getElementById('header-sub');
@@ -165,34 +183,15 @@ function setupLeaderboardTabs(): void {
 function setupGameplayControls(): void {
   document.getElementById('btn-undo')?.addEventListener('click', () => {
     if (isSubmitting || pendingMoves.length === 0) return;
+    stopBoardMotion();
     pendingMoves = pendingMoves.slice(0, -1);
     selectedSquare = null;
+    turnSubmitFailed = false;
     renderAll();
   });
 
-  document.getElementById('btn-commit')?.addEventListener('click', () => {
+  document.getElementById('btn-retry-turn')?.addEventListener('click', () => {
     void submitPendingTurn();
-  });
-
-  window.addEventListener('keydown', (ev) => {
-    if (ev.defaultPrevented || ev.key !== 'Enter') return;
-    if (currentRun?.status !== 'in_game') return;
-    if (document.querySelector('dialog[open]') !== null) return;
-    const activeEl = document.activeElement;
-    if (
-      activeEl instanceof HTMLElement &&
-      activeEl.matches(
-        'button, input, select, textarea, a, [contenteditable="true"]',
-      )
-    ) {
-      return;
-    }
-    const commitBtn = document.getElementById(
-      'btn-commit',
-    ) as HTMLButtonElement | null;
-    if (commitBtn && !commitBtn.disabled) {
-      void submitPendingTurn();
-    }
   });
 }
 
@@ -281,6 +280,7 @@ function setupLightDismissFallback(): void {
 
 function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   runUpdateEpoch += 1;
+  stopBoardMotion();
   const promoDialog = document.getElementById(
     'promo-dialog',
   ) as HTMLDialogElement | null;
@@ -291,23 +291,9 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   currentRun = run;
   pendingMoves = [];
   selectedSquare = null;
+  turnSubmitFailed = false;
   autoTimeoutTriggered = false;
-  clockBasePerfMs = performance.now();
-
-  if (typeof serverNowMs === 'number') {
-    serverClockOffsetMs = serverNowMs - Date.now();
-  }
-
-  if (run.activeGame) {
-    const syncRefMs =
-      typeof serverNowMs === 'number' ? serverNowMs : run.updatedAtMs;
-    clockElapsedAtSyncMs = Math.max(
-      0,
-      syncRefMs - run.activeGame.turnStartedAtMs,
-    );
-  } else {
-    clockElapsedAtSyncMs = 0;
-  }
+  syncRunClock(run, serverNowMs);
 
   if (!dailyInfo || dailyInfo.dayKey !== run.dayKey) {
     void refreshDailyPreviewState()
@@ -320,6 +306,47 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   }
 
   renderAll();
+  // An empty legal move tree also completes a turn (a forced pass).
+  if (run.status === 'in_game') void submitPendingTurn();
+}
+
+async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
+  const active = rsp.run.activeGame;
+  const steps =
+    active && rsp.stageStarted && active.plyNumber === 2
+      ? replayMicroMoves(
+          STANDARD_START_FEN,
+          rsp.run.openingRoll,
+          active.lastBotMoves,
+        )
+      : [];
+
+  isSubmitting = steps.length > 0;
+  applyRunUpdate(rsp.run, rsp.serverNowMs);
+  if (!active || !steps.length) return;
+
+  await showBotMoves(
+    steps,
+    active.opponent.playerColor,
+    active.opponent.boss.name,
+  );
+  isSubmitting = false;
+  renderAll();
+  void submitPendingTurn();
+}
+
+async function showBotMoves(
+  steps: readonly BoardMotionStep[],
+  side: Side,
+  bossName: string,
+): Promise<void> {
+  const finished = animateBoardMoves(steps, side);
+  if (!finished) return;
+  botReplayLabel = `${bossName} is moving…`;
+  const status = document.getElementById('turn-status');
+  if (status) status.textContent = botReplayLabel;
+  await finished;
+  botReplayLabel = '';
 }
 
 function updateHeaderResetCountdown(run: RunState): void {
@@ -442,7 +469,7 @@ function renderActiveGame(run: RunState): void {
   );
 
   renderBoard(turnView, playerColor, active.lastBotMoves);
-  renderDiceTray(active.currentRoll, turnView);
+  renderDiceTray(active.currentRoll, playerColor, turnView);
   renderTurnActions(turnView);
   updateClockDisplay();
 }
@@ -491,10 +518,10 @@ function appendSquareDecorations(params: {
   readonly showFile: boolean;
 }): void {
   const { btn, piece, file, rank, showRank, showFile } = params;
-  if (piece) {
-    const color = piece === piece.toUpperCase() ? 'w' : 'b';
+  const imageUrl = piece && PIECE_IMAGES[piece];
+  if (imageUrl) {
     const img = document.createElement('img');
-    img.src = `/pieces/${color}${piece.toUpperCase()}.svg`;
+    img.src = imageUrl;
     img.alt = '';
     img.draggable = false;
     btn.appendChild(img);
@@ -629,7 +656,7 @@ function renderBoard(
       .querySelector<HTMLButtonElement>(
         `button[data-square="${focusedSquare}"]`,
       )
-      ?.focus();
+      ?.focus({ preventScroll: true });
   }
 }
 
@@ -687,7 +714,8 @@ function openPromotionPicker(
     btn.type = 'button';
     btn.className = 'promo-choice';
     const img = document.createElement('img');
-    img.src = `/pieces/${side}${promo.code.toUpperCase()}.svg`;
+    img.src =
+      PIECE_IMAGES[side === 'w' ? promo.code.toUpperCase() : promo.code]!;
     img.alt = '';
     const label = document.createElement('span');
     label.textContent = promo.label;
@@ -735,21 +763,17 @@ function applyLocalMicroMove(uci: string): void {
   else if (captured) playSoundCue('piece_capture');
   else playSoundCue('piece_move');
 
-  const nextView = getTurnView(
-    active.baseFen,
-    active.currentRoll,
-    pendingMoves,
-    active.plyNumber,
-  );
   renderActiveGame(currentRun);
-
-  if (nextView.terminalResult?.reason === 'king-captured') {
-    void submitPendingTurn();
-  }
+  void animateBoardMoves(
+    [{ before: parsedBefore.pieces, move: uci }],
+    active.opponent.playerColor,
+  );
+  void submitPendingTurn();
 }
 
 function renderDiceTray(
   roll: readonly [DiePiece, DiePiece, DiePiece],
+  side: Side,
   turnView: TurnView,
 ): void {
   const tray = document.getElementById('dice-tray');
@@ -768,16 +792,9 @@ function renderDiceTray(
     const isPlayable = !isSpent && playIdx !== -1;
     if (isPlayable) playablePool.splice(playIdx, 1);
 
-    const slot = document.createElement('div');
-    slot.className = 'die-slot';
-    if (isSpent) slot.classList.add('spent');
-    else if (isPlayable) slot.classList.add('playable');
-
-    slot.innerHTML = diePipSvg(face);
-    const label = document.createElement('span');
-    label.textContent = DIE_METADATA[face].label;
-    slot.appendChild(label);
-    tray.appendChild(slot);
+    const unspentState = isPlayable ? 'playable' : 'unavailable';
+    const state = isSpent ? 'spent' : unspentState;
+    tray.append(createDie(face, side, state));
   }
 }
 
@@ -785,24 +802,28 @@ function renderTurnActions(turnView: TurnView): void {
   const undoBtn = document.getElementById(
     'btn-undo',
   ) as HTMLButtonElement | null;
-  const commitBtn = document.getElementById(
-    'btn-commit',
-  ) as HTMLButtonElement | null;
-
   if (undoBtn) {
     undoBtn.disabled = isSubmitting || pendingMoves.length === 0;
   }
-  if (commitBtn) {
-    commitBtn.disabled = isSubmitting || !turnView.isTurnComplete;
-    if (turnView.isForcedPass) {
-      commitBtn.textContent = '⏭️ Forced Pass (No Legal Moves)';
-    } else if (turnView.terminalResult?.reason === 'king-captured') {
-      commitBtn.textContent = '👑 Claim Victory!';
-    } else if (turnView.isTurnComplete) {
-      commitBtn.textContent = '✅ End Turn';
-    } else {
-      commitBtn.textContent = `Use Dice (${turnView.playableDice.length} left)`;
-    }
+  document
+    .getElementById('btn-retry-turn')
+    ?.classList.toggle('hidden', !turnSubmitFailed);
+  const status = document.getElementById('turn-status');
+  if (!status) return;
+
+  if (botReplayLabel) {
+    status.textContent = botReplayLabel;
+  } else if (turnSubmitFailed) {
+    status.textContent = 'Could not send your turn.';
+  } else if (isSubmitting) {
+    status.textContent = turnView.isForcedPass
+      ? 'No legal moves · passing turn…'
+      : 'Sending turn…';
+  } else if (turnView.isTurnComplete) {
+    status.textContent = '';
+  } else {
+    const remaining = turnView.playableDice.length;
+    status.textContent = `${remaining} ${remaining === 1 ? 'move' : 'moves'} left`;
   }
 }
 
@@ -820,6 +841,7 @@ async function reconcileRunFromServer(): Promise<boolean> {
       (serverRun.runId !== currentRun.runId ||
         serverRun.revision > currentRun.revision)
     ) {
+      isSubmitting = false;
       applyRunUpdate(serverRun, preview?.serverNowMs);
       return true;
     }
@@ -841,7 +863,9 @@ async function submitPendingTurn(): Promise<void> {
   if (!turnView.isTurnComplete) return;
 
   isSubmitting = true;
+  turnSubmitFailed = false;
   renderTurnActions(turnView);
+  const requestEpoch = runUpdateEpoch;
 
   try {
     const rsp = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
@@ -851,6 +875,29 @@ async function submitPendingTurn(): Promise<void> {
       plyNumber: active.plyNumber,
       moves: pendingMoves,
     });
+    const receivedAt = performance.now();
+    if (requestEpoch === runUpdateEpoch) {
+      syncRunClock(rsp.run, rsp.serverNowMs);
+      updateClockDisplay();
+    }
+    await boardMotionFinished();
+    if (requestEpoch === runUpdateEpoch && rsp.botReplay) {
+      await showBotMoves(
+        replayMicroMoves(
+          rsp.botReplay.baseFen,
+          rsp.botReplay.roll,
+          rsp.lastBotMoves,
+        ),
+        active.opponent.playerColor,
+        active.opponent.boss.name,
+      );
+    }
+    isSubmitting = false;
+    if (requestEpoch !== runUpdateEpoch) {
+      renderAll();
+      void submitPendingTurn();
+      return;
+    }
 
     playOutcomeAudioAndSetLabel(rsp, active.opponent.boss.name);
 
@@ -864,14 +911,13 @@ async function submitPendingTurn(): Promise<void> {
       };
     }
 
-    // Clear before applying update so controls (e.g., Forced Pass) re-render enabled immediately.
-    isSubmitting = false;
-    applyRunUpdate(rsp.run, rsp.serverNowMs);
+    applyRunUpdate(rsp.run, rsp.serverNowMs + performance.now() - receivedAt);
   } catch (err) {
     console.error('Turn submit error', err);
-    isSubmitting = false;
     const reconciled = await reconcileRunFromServer();
     if (!reconciled) {
+      isSubmitting = false;
+      turnSubmitFailed = true;
       renderAll();
     }
   }
@@ -1022,8 +1068,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<void> {
     });
     lastOutcomeText = '';
     playSoundCue('dice_roll');
-    isSubmitting = false;
-    applyRunUpdate(rsp.run, rsp.serverNowMs);
+    await applyStartResponse(rsp);
   } catch (err) {
     isSubmitting = false;
     console.error('Failed to start/advance run', err);
@@ -1193,11 +1238,22 @@ function tickUtcResetBanner(): void {
   }
 }
 
-function updateClockDisplay(): void {
-  if (currentRun?.status !== 'in_game' || !currentRun.activeGame) {
-    return;
+function syncRunClock(run: RunState, serverNowMs?: number): void {
+  clockGame = run.activeGame;
+  clockBasePerfMs = performance.now();
+
+  if (typeof serverNowMs === 'number') {
+    serverClockOffsetMs = serverNowMs - Date.now();
   }
-  const active = currentRun.activeGame;
+
+  clockElapsedAtSyncMs = clockGame
+    ? Math.max(0, (serverNowMs ?? run.updatedAtMs) - clockGame.turnStartedAtMs)
+    : 0;
+}
+
+function updateClockDisplay(): void {
+  const active = clockGame;
+  if (!active) return;
   const elapsedMs =
     clockElapsedAtSyncMs + Math.max(0, performance.now() - clockBasePerfMs);
   const remainingMs = Math.max(0, active.playerRemainingMs - elapsedMs);

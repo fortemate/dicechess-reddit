@@ -1,4 +1,4 @@
-import type { BossId, DiePiece } from '../shared/daily.ts';
+import type { BossId } from '../shared/daily.ts';
 
 const AVATAR_SVGS: Readonly<Record<BossId, string>> = {
   rolly: `<svg viewBox="0 0 80 80" aria-hidden="true">
@@ -69,47 +69,4 @@ const AVATAR_SVGS: Readonly<Record<BossId, string>> = {
 
 export function bossAvatarSvg(bossId: BossId): string {
   return AVATAR_SVGS[bossId];
-}
-
-const DIE_PIPS: Readonly<Record<DiePiece, readonly [number, number][]>> = {
-  P: [[50, 50]],
-  N: [
-    [28, 28],
-    [72, 72],
-  ],
-  B: [
-    [28, 28],
-    [50, 50],
-    [72, 72],
-  ],
-  R: [
-    [28, 28],
-    [72, 28],
-    [28, 72],
-    [72, 72],
-  ],
-  Q: [
-    [28, 28],
-    [72, 28],
-    [50, 50],
-    [28, 72],
-    [72, 72],
-  ],
-  K: [
-    [28, 24],
-    [72, 24],
-    [28, 50],
-    [72, 50],
-    [28, 76],
-    [72, 76],
-  ],
-};
-
-export function diePipSvg(face: DiePiece): string {
-  const pips = DIE_PIPS[face]
-    .map(
-      ([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="9" fill="currentColor"/>`,
-    )
-    .join('');
-  return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="6" width="88" height="88" rx="18" fill="none" stroke="currentColor" stroke-width="6"/>${pips}</svg>`;
 }

@@ -318,6 +318,7 @@ async function routeStartRun(
       serverNowMs: deps.now(),
       run: await toPublicRunWithRival(claim.run),
       resumed: false,
+      stageStarted: true,
     };
   }
 
@@ -347,6 +348,7 @@ async function routeStartRun(
     serverNowMs: deps.now(),
     run: await toPublicRunWithRival(cas.run),
     resumed: true,
+    stageStarted: true,
   };
 }
 
@@ -522,9 +524,10 @@ async function routeSubmitTurn(
     botMoves,
     botPly,
   );
+  const botReplay = { baseFen: playerOutcome.nextFen, roll: botRoll };
 
   if (botOutcome.terminalResult) {
-    return handleStageTerminal(
+    const result = await handleStageTerminal(
       run,
       activeGame,
       botOutcome.terminalResult,
@@ -533,6 +536,7 @@ async function routeSubmitTurn(
       botMoves,
       deps,
     );
+    return { ...result, botReplay };
   }
 
   const playerInDanger = hasImmediateKingThreat(
@@ -592,6 +596,7 @@ async function routeSubmitTurn(
     run: await toPublicRunWithRival(cas.run),
     lastPlayerMoves: req.moves,
     lastBotMoves: botMoves,
+    botReplay,
     ...(botLine ? { botLine } : {}),
     communityHuntCount: hunt.count,
     communityHuntTarget: hunt.target,
