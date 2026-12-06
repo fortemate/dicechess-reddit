@@ -214,6 +214,9 @@
         color: #fecaca;
       }
       .board-wrap {
+        position: relative;
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
         width: min(100%, 440px);
         margin: 0 auto;
         aspect-ratio: 1 / 1;
@@ -223,8 +226,6 @@
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
       }
       .board {
-        width: 100%;
-        height: 100%;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
         grid-template-rows: repeat(8, 1fr);
@@ -291,6 +292,25 @@
         height: 86%;
         object-fit: contain;
         pointer-events: none;
+      }
+      .board.animating .sq img {
+        visibility: hidden;
+      }
+      .board-motion {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 3;
+      }
+      .board-motion img {
+        position: absolute;
+        width: 12.5%;
+        height: 12.5%;
+        padding: 0.875%;
+        object-fit: contain;
+      }
+      .board-motion .sliding-piece {
+        z-index: 1;
       }
       .coord {
         position: absolute;

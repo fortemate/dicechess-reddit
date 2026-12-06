@@ -18,17 +18,25 @@ import {
   getDailyThemeName,
   getStageOpponent,
   msUntilNextUtcMidnight,
+  STANDARD_START_FEN,
   utcDayKey,
   type DiePiece,
 } from '../shared/daily.ts';
 import {
   getTurnView,
   parseFenBoard,
+  replayMicroMoves,
+  type BoardMotionStep,
   type Side,
   type TurnView,
 } from '../shared/engine.ts';
 import { isSoundMuted, playSoundCue, setSoundMuted } from './audio.ts';
 import { bossAvatarSvg } from './avatars.ts';
+import {
+  animateBoardMoves,
+  boardMotionFinished,
+  stopBoardMotion,
+} from './board-motion.ts';
 import { createDie } from './dice.ts';
 import {
   dismissMicroGuide,
@@ -54,6 +62,7 @@ let currentRun: RunState | null = null;
 let pendingMoves: string[] = [];
 let selectedSquare: string | null = null;
 let isSubmitting = false;
+let botReplayLabel = '';
 let turnSubmitFailed = false;
 let clockBasePerfMs = performance.now();
 let clockElapsedAtSyncMs = 0;
@@ -94,7 +103,7 @@ async function init(): Promise<void> {
       guestId,
       ...(guestNick ? { guestNickname: guestNick } : {}),
     });
-    applyRunUpdate(startRsp.run, startRsp.serverNowMs);
+    await applyStartResponse(startRsp);
   } catch (err) {
     console.error('Failed to bootstrap game', err);
     const sub = document.getElementById('header-sub');
@@ -172,6 +181,7 @@ function setupLeaderboardTabs(): void {
 function setupGameplayControls(): void {
   document.getElementById('btn-undo')?.addEventListener('click', () => {
     if (isSubmitting || pendingMoves.length === 0) return;
+    stopBoardMotion();
     pendingMoves = pendingMoves.slice(0, -1);
     selectedSquare = null;
     turnSubmitFailed = false;
@@ -255,6 +265,7 @@ function setupLightDismissFallback(): void {
 
 function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   runUpdateEpoch += 1;
+  stopBoardMotion();
   const promoDialog = document.getElementById(
     'promo-dialog',
   ) as HTMLDialogElement | null;
@@ -297,6 +308,45 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   renderAll();
   // An empty legal move tree also completes a turn (a forced pass).
   if (run.status === 'in_game') void submitPendingTurn();
+}
+
+async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
+  const active = rsp.run.activeGame;
+  const steps =
+    active && rsp.stageStarted && active.plyNumber === 2
+      ? replayMicroMoves(
+          STANDARD_START_FEN,
+          rsp.run.openingRoll,
+          active.lastBotMoves,
+        )
+      : [];
+
+  isSubmitting = steps.length > 0;
+  applyRunUpdate(rsp.run, rsp.serverNowMs);
+  if (!active || !steps.length) return;
+
+  await showBotMoves(
+    steps,
+    active.opponent.playerColor,
+    active.opponent.boss.name,
+  );
+  isSubmitting = false;
+  renderAll();
+  void submitPendingTurn();
+}
+
+async function showBotMoves(
+  steps: readonly BoardMotionStep[],
+  side: Side,
+  bossName: string,
+): Promise<void> {
+  const finished = animateBoardMoves(steps, side);
+  if (!finished) return;
+  botReplayLabel = `${bossName} is moving…`;
+  const status = document.getElementById('turn-status');
+  if (status) status.textContent = botReplayLabel;
+  await finished;
+  botReplayLabel = '';
 }
 
 function updateHeaderResetCountdown(run: RunState): void {
@@ -606,7 +656,7 @@ function renderBoard(
       .querySelector<HTMLButtonElement>(
         `button[data-square="${focusedSquare}"]`,
       )
-      ?.focus();
+      ?.focus({ preventScroll: true });
   }
 }
 
@@ -714,6 +764,10 @@ function applyLocalMicroMove(uci: string): void {
   else playSoundCue('piece_move');
 
   renderActiveGame(currentRun);
+  void animateBoardMoves(
+    [{ before: parsedBefore.pieces, move: uci }],
+    active.opponent.playerColor,
+  );
   void submitPendingTurn();
 }
 
@@ -756,7 +810,9 @@ function renderTurnActions(turnView: TurnView): void {
   const status = document.getElementById('turn-status');
   if (!status) return;
 
-  if (turnSubmitFailed) {
+  if (botReplayLabel) {
+    status.textContent = botReplayLabel;
+  } else if (turnSubmitFailed) {
     status.textContent = 'Could not send your turn.';
   } else if (isSubmitting) {
     status.textContent = turnView.isForcedPass
@@ -808,6 +864,7 @@ async function submitPendingTurn(): Promise<void> {
   isSubmitting = true;
   turnSubmitFailed = false;
   renderTurnActions(turnView);
+  const requestEpoch = runUpdateEpoch;
 
   try {
     const rsp = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
@@ -817,6 +874,25 @@ async function submitPendingTurn(): Promise<void> {
       plyNumber: active.plyNumber,
       moves: pendingMoves,
     });
+    const receivedAt = performance.now();
+    await boardMotionFinished();
+    if (requestEpoch === runUpdateEpoch && rsp.botReplay) {
+      await showBotMoves(
+        replayMicroMoves(
+          rsp.botReplay.baseFen,
+          rsp.botReplay.roll,
+          rsp.lastBotMoves,
+        ),
+        active.opponent.playerColor,
+        active.opponent.boss.name,
+      );
+    }
+    isSubmitting = false;
+    if (requestEpoch !== runUpdateEpoch) {
+      renderAll();
+      void submitPendingTurn();
+      return;
+    }
 
     playOutcomeAudioAndSetLabel(rsp, active.opponent.boss.name);
 
@@ -830,8 +906,7 @@ async function submitPendingTurn(): Promise<void> {
       };
     }
 
-    isSubmitting = false;
-    applyRunUpdate(rsp.run, rsp.serverNowMs);
+    applyRunUpdate(rsp.run, rsp.serverNowMs + performance.now() - receivedAt);
   } catch (err) {
     console.error('Turn submit error', err);
     const reconciled = await reconcileRunFromServer();
@@ -988,8 +1063,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<void> {
     });
     lastOutcomeText = '';
     playSoundCue('dice_roll');
-    isSubmitting = false;
-    applyRunUpdate(rsp.run, rsp.serverNowMs);
+    await applyStartResponse(rsp);
   } catch (err) {
     isSubmitting = false;
     console.error('Failed to start/advance run', err);

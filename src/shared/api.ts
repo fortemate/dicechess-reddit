@@ -135,6 +135,7 @@ export type StartRunRsp = {
   readonly serverNowMs: number;
   readonly run: RunState;
   readonly resumed: boolean;
+  readonly stageStarted?: boolean;
 };
 
 export type SubmitTurnReq = {
@@ -150,6 +151,10 @@ export type SubmitTurnRsp = {
   readonly run: RunState;
   readonly lastPlayerMoves: readonly string[];
   readonly lastBotMoves: readonly string[];
+  readonly botReplay?: {
+    readonly baseFen: string;
+    readonly roll: DailyOpeningRoll;
+  };
   readonly botLine?: string;
   readonly stageOutcome?: StageOutcome;
   readonly outcomeReason?: GameTerminalResult['reason'];
