@@ -4,6 +4,7 @@ import {
   type LeaderboardEntry,
   type LeaderboardsBundle,
   type PauseRunRsp,
+  type ResignRunRsp,
   type RivalTarget,
   type RunState,
   type ShareCommentRsp,
@@ -31,7 +32,7 @@ import {
   type TurnView,
 } from '../shared/engine.ts';
 import { isSoundMuted, playSoundCue, setSoundMuted } from './audio.ts';
-import { bossAvatarSvg } from './avatars.ts';
+import { renderBossPortrait } from './avatars.ts';
 import {
   animateBoardMoves,
   boardMotionFinished,
@@ -86,7 +87,6 @@ async function init(): Promise<void> {
   renderMicroGuide();
 
   const guestId = getOrCreateGuestId();
-  const guestNick = getGuestNickname();
 
   void refreshDailyPreviewState(guestId)
     .then((info) => {
@@ -98,19 +98,19 @@ async function init(): Promise<void> {
       console.warn('Preview load failed; proceeding with run start', err);
     });
 
-  try {
-    const startRsp = await postJson<StartRunRsp>(Endpoint.StartRun, {
-      guestId,
-      ...(guestNick ? { guestNickname: guestNick } : {}),
-    });
-    await applyStartResponse(startRsp);
-  } catch (err) {
-    console.error('Failed to bootstrap game', err);
-    const sub = document.getElementById('header-sub');
-    if (sub) sub.textContent = 'Connection error — please reload post.';
-  }
-
+  await loadGame();
   window.setInterval(tickLiveTimers, 250);
+}
+
+async function loadGame(): Promise<void> {
+  const sub = document.getElementById('header-sub');
+  const errorView = document.getElementById('view-connection-error');
+  errorView?.classList.add('hidden');
+  if (sub) sub.textContent = 'Loading gauntlet…';
+  if (!(await handleStartOrAdvance(false))) {
+    if (sub) sub.textContent = 'Connection interrupted';
+    errorView?.classList.remove('hidden');
+  }
 }
 
 async function refreshDailyPreviewState(
@@ -130,11 +130,17 @@ function setupControls(): void {
   const soundBtn = document.getElementById('btn-sound');
   if (soundBtn) {
     let muted = isSoundMuted();
-    soundBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
+    const renderSoundButton = () => {
+      const label = muted ? 'Unmute sound' : 'Mute sound';
+      soundBtn.textContent = muted ? '🔇' : '🔊';
+      soundBtn.setAttribute('aria-label', label);
+      soundBtn.setAttribute('title', label);
+    };
+    renderSoundButton();
     soundBtn.addEventListener('click', () => {
       muted = !muted;
       setSoundMuted(muted);
-      soundBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
+      renderSoundButton();
     });
   }
 
@@ -152,6 +158,9 @@ function setupControls(): void {
     void openLeaderboards(lbDialog);
   });
 
+  document.getElementById('btn-retry-start')?.addEventListener('click', () => {
+    void loadGame();
+  });
   setupLeaderboardTabs();
   setupGameplayControls();
   setupRunLifecycleControls();
@@ -194,6 +203,17 @@ function setupGameplayControls(): void {
 }
 
 function setupRunLifecycleControls(): void {
+  const resignDialog =
+    document.querySelector<HTMLDialogElement>('#resign-dialog');
+  document.getElementById('btn-resign')?.addEventListener('click', () => {
+    if (!isSubmitting) resignDialog?.showModal();
+  });
+  resignDialog?.addEventListener('submit', (event) => {
+    if ((event.submitter as HTMLButtonElement | null)?.value === 'end') {
+      void handleResign();
+    }
+  });
+
   document.getElementById('btn-next-stage')?.addEventListener('click', () => {
     void handleStartOrAdvance(false);
   });
@@ -273,6 +293,7 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
     promoDialog.close();
   }
 
+  document.getElementById('run-feedback')?.classList.add('hidden');
   currentRun = run;
   pendingMoves = [];
   selectedSquare = null;
@@ -349,17 +370,14 @@ async function showBotMoves(
   botReplayLabel = '';
 }
 
-function updateHeaderResetCountdown(run: RunState): void {
+function updateHeaderResetCountdown(): void {
   const headerSub = document.getElementById('header-sub');
   if (!headerSub) return;
-  const diceSymbols = run.openingRoll
-    .map((d) => DIE_METADATA[d].symbol)
-    .join('');
   const resetIn = formatUtcResetCountdown(
     msUntilNextUtcMidnight(currentEstimatedServerNowMs()),
   );
   lastRenderedResetIn = resetIn;
-  headerSub.textContent = `Opening ${diceSymbols} · 3+2 · ${run.username} · Reset ${resetIn}`;
+  headerSub.textContent = `New roll in ${resetIn}`;
 }
 
 function renderAll(): void {
@@ -372,9 +390,9 @@ function renderAll(): void {
       dailyInfo && dailyInfo.dayKey === run.dayKey
         ? dailyInfo.themeName
         : getDailyThemeName(run.openingRoll);
-    headerTitle.textContent = `${themeName} · ${run.dayKey}`;
+    headerTitle.textContent = themeName;
   }
-  updateHeaderResetCountdown(run);
+  updateHeaderResetCountdown();
 
   renderLadderStrip(run);
 
@@ -420,7 +438,11 @@ function renderLadderStrip(run: RunState): void {
     if (isRivalMark) {
       item.classList.add('rival');
     }
-    item.textContent = `${boss.stage}. ${boss.name}${isRivalMark ? ' 🎯' : ''}`;
+    item.textContent = boss.name;
+    item.title = `Stage ${boss.stage}: ${boss.name}${isRivalMark ? ' · Rival target' : ''}`;
+    if (run.currentStage === boss.stage && run.status !== 'finished') {
+      item.setAttribute('aria-current', 'step');
+    }
     strip.appendChild(item);
   }
 }
@@ -430,8 +452,7 @@ function renderActiveGame(run: RunState): void {
   if (!active) return;
 
   const { boss, playerColor, isAscended, ascensionTier } = active.opponent;
-  const oppAvatar = document.getElementById('opp-avatar');
-  if (oppAvatar) oppAvatar.innerHTML = bossAvatarSvg(boss.id);
+  renderBossPortrait(document.getElementById('opp-avatar'), boss.id);
 
   const oppName = document.getElementById('opp-name');
   if (oppName) {
@@ -807,6 +828,8 @@ function renderTurnActions(turnView: TurnView): void {
   document
     .getElementById('btn-retry-turn')
     ?.classList.toggle('hidden', !turnSubmitFailed);
+  const resignBtn = document.querySelector<HTMLButtonElement>('#btn-resign');
+  if (resignBtn) resignBtn.disabled = isSubmitting;
   const status = document.getElementById('turn-status');
   if (!status) return;
 
@@ -822,7 +845,10 @@ function renderTurnActions(turnView: TurnView): void {
     status.textContent = '';
   } else {
     const remaining = turnView.playableDice.length;
-    status.textContent = `${remaining} ${remaining === 1 ? 'move' : 'moves'} left`;
+    const hint = selectedSquare
+      ? 'Pick a marked square'
+      : 'Pick a highlighted piece';
+    status.textContent = `${hint} · ${remaining} ${remaining === 1 ? 'move' : 'moves'} left`;
   }
 }
 
@@ -974,13 +1000,12 @@ function renderBetweenNextOpponent(
   run: RunState,
   opp: ReturnType<typeof getStageOpponent>,
 ): void {
-  const avatarEl = document.getElementById('next-boss-avatar');
   const nameEl = document.getElementById('next-boss-name');
   const summaryEl = document.getElementById('next-boss-summary');
   const epitaphEl = document.getElementById('next-boss-epitaph');
   const nextBtn = document.getElementById('btn-next-stage');
 
-  if (avatarEl) avatarEl.innerHTML = bossAvatarSvg(opp.boss.id);
+  renderBossPortrait(document.getElementById('next-boss-avatar'), opp.boss.id);
   if (nameEl) {
     const sideLabel =
       opp.playerColor === 'w' ? 'You play White' : 'You play Black';
@@ -1052,8 +1077,8 @@ function formatEpitaph(
   return base;
 }
 
-async function handleStartOrAdvance(forceNew: boolean): Promise<void> {
-  if (isSubmitting) return;
+async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
+  if (isSubmitting) return false;
   isSubmitting = true;
   try {
     const rsp = await postJson<StartRunRsp>(Endpoint.StartRun, {
@@ -1064,9 +1089,11 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<void> {
     lastOutcomeText = '';
     playSoundCue('dice_roll');
     await applyStartResponse(rsp);
+    return true;
   } catch (err) {
     isSubmitting = false;
     console.error('Failed to start/advance run', err);
+    return false;
   }
 }
 
@@ -1084,6 +1111,29 @@ async function handlePause(): Promise<void> {
     console.error('Pause failed', err);
   } finally {
     isSubmitting = false;
+  }
+}
+
+async function handleResign(): Promise<void> {
+  if (currentRun?.status !== 'in_game' || isSubmitting) return;
+  isSubmitting = true;
+  try {
+    const rsp = await postJson<ResignRunRsp>(Endpoint.ResignRun, {
+      guestId: getOrCreateGuestId(),
+      runId: currentRun.runId,
+    });
+    lastOutcomeText = 'Run ended';
+    isSubmitting = false;
+    applyRunUpdate(rsp.run);
+  } catch (err) {
+    isSubmitting = false;
+    if (await reconcileRunFromServer()) return;
+    const feedback = document.getElementById('run-feedback');
+    if (feedback) {
+      feedback.textContent = 'Could not end the run. Try again.';
+      feedback.classList.remove('hidden');
+    }
+    console.error('Failed to end run', err);
   }
 }
 
@@ -1110,7 +1160,7 @@ async function handlePostComment(): Promise<void> {
     });
     if (fb) {
       fb.textContent = rsp.posted
-        ? 'Posted your run card to the post comments!'
+        ? 'Posted your run card in the scores thread.'
         : (rsp.reason ?? 'Could not post comment directly.');
     }
   } catch {
@@ -1196,7 +1246,7 @@ function tickUtcResetBanner(): void {
     msUntilNextUtcMidnight(estimatedNowMs),
   );
   if (nextLabel !== lastRenderedResetIn) {
-    updateHeaderResetCountdown(currentRun);
+    updateHeaderResetCountdown();
   }
   if (
     dailyInfo &&
@@ -1206,7 +1256,7 @@ function tickUtcResetBanner(): void {
     dayRolloverRefreshInFlight = true;
     void refreshDailyPreviewState()
       .then(() => {
-        if (currentRun) updateHeaderResetCountdown(currentRun);
+        if (currentRun) updateHeaderResetCountdown();
       })
       .catch(() => undefined)
       .finally(() => {

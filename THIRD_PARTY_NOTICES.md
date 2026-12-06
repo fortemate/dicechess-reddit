@@ -6,8 +6,8 @@ and notices.
 
 | Component                         | Version  | License         | Source                                        |
 | --------------------------------- | -------- | --------------- | --------------------------------------------- |
-| `@fortemate/dicechess-engine`     | `0.18.4` | `AGPL-3.0-only` | https://github.com/fortemate/dicechess-engine |
-| `@devvit/web`                     | `0.15.4` | `BSD-3-Clause`  | https://developers.reddit.com/                |
+| `@fortemate/dicechess-engine`     | `0.19.0` | `AGPL-3.0-only` | https://github.com/fortemate/dicechess-engine |
+| `@devvit/web`                     | `0.15.6` | `BSD-3-Clause`  | https://developers.reddit.com/                |
 | Vector Chess Pieces Pack, RhosGFX | `1.0.0`  | `CC0-1.0`       | https://rhosgfx.itch.io/vector-chess-pieces   |
 
 ## Vector Chess Pieces Pack (RhosGFX)

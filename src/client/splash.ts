@@ -11,7 +11,7 @@ import {
   utcDayKey,
   type DailyOpeningRoll,
 } from '../shared/daily.ts';
-import { bossAvatarSvg } from './avatars.ts';
+import { renderBossPortrait } from './avatars.ts';
 import { createDie } from './dice.ts';
 import { getOrCreateGuestId } from './guest.ts';
 
@@ -88,18 +88,8 @@ function renderSplash(data: GetDailyStateRsp): void {
 }
 
 function renderSplashHeader(data: GetDailyStateRsp): void {
-  const titleEl = document.getElementById('daily-title');
-  const subtitleEl = document.getElementById('daily-subtitle');
-
-  if (titleEl) {
-    titleEl.textContent = data.themeName;
-  }
-  if (subtitleEl) {
-    const rivalHint = data.rivalTarget
-      ? ` · Goal: #${data.rivalTarget.rank} ${data.rivalTarget.username} (${data.rivalTarget.wins}W)`
-      : '';
-    subtitleEl.textContent = `Day ${data.dayKey} · Wins Streak${rivalHint}`;
-  }
+  const theme = document.getElementById('daily-theme');
+  if (theme) theme.textContent = data.themeName;
   renderSplashStatusText(data, data.serverNowMs);
 }
 
@@ -109,13 +99,12 @@ function renderSplashStatusText(
 ): void {
   const statusEl = document.getElementById('player-status');
   if (!statusEl) return;
-  const modeLabel = data.isGuest
-    ? 'Guest Mode'
-    : `Playing as ${data.playerUsername}`;
   const resetIn = formatUtcResetCountdown(
     msUntilNextUtcMidnight(estimatedNowMs),
   );
-  statusEl.textContent = `${modeLabel} · Pause between matches · Resets in ${resetIn}`;
+  const rival = data.rivalTarget;
+  const target = rival ? ` · Rival: #${rival.rank} ${rival.username}` : '';
+  statusEl.textContent = `New roll in ${resetIn}${target}`;
 }
 
 function renderSplashOpeningDice(openingRoll: DailyOpeningRoll): void {
@@ -130,14 +119,9 @@ function renderSplashCommunityHunt(data: GetDailyStateRsp): void {
   const huntFillEl = document.getElementById('hunt-fill');
   const huntBadgeEl = document.getElementById('hunt-badge');
 
-  if (avatarEl) {
-    avatarEl.innerHTML = bossAvatarSvg(data.dailyBoss.id);
-  }
+  renderBossPortrait(avatarEl, data.dailyBoss.id);
   if (huntLabelEl) {
-    const done = data.communityHuntCount >= data.communityHuntTarget;
-    huntLabelEl.textContent = done
-      ? `🎉 Goal Reached! ${data.communityHuntCount} defeated ${data.dailyBoss.name}`
-      : `${data.communityHuntCount} / ${data.communityHuntTarget} players defeated ${data.dailyBoss.name} today`;
+    huntLabelEl.textContent = `${data.communityHuntCount}/${data.communityHuntTarget} beat ${data.dailyBoss.name}`;
   }
   if (huntFillEl) {
     const pct = Math.min(
@@ -161,7 +145,7 @@ function renderSplashLeaders(topLeaders: readonly LeaderboardEntry[]): void {
   if (topLeaders.length === 0) {
     const li = document.createElement('li');
     li.className = 'leader-item';
-    li.textContent = 'No completed runs today yet — claim Rank #1!';
+    li.textContent = 'First place is open.';
     leadersList.appendChild(li);
     return;
   }
@@ -174,7 +158,11 @@ function renderSplashLeaders(topLeaders: readonly LeaderboardEntry[]): void {
     left.textContent = `#${index + 1} ${entry.username}${star}`;
     const right = document.createElement('span');
     right.className = 'leader-score';
-    right.textContent = `${entry.wins}W · ${entry.totalTurns}t`;
+    right.textContent = `${entry.wins}W`;
+    right.setAttribute(
+      'aria-label',
+      `${entry.wins} wins in ${entry.totalTurns} turns`,
+    );
     li.append(left, right);
     leadersList.appendChild(li);
   });
@@ -187,14 +175,12 @@ function renderSplashActionCta(data: GetDailyStateRsp): void {
     const opp = getStageOpponent(data.activeRun.currentStage);
     startBtn.textContent =
       data.activeRun.status === 'in_game'
-        ? `▶️ Resume Stage ${data.activeRun.currentStage}: ${opp.boss.name}`
-        : `⚔️ Continue at Stage ${data.activeRun.currentStage}: ${opp.boss.name}`;
+        ? `Resume against ${opp.boss.name}`
+        : `Face ${opp.boss.name} next`;
     return;
   }
   startBtn.textContent =
-    data.attemptsToday === 0
-      ? '⚔️ Start Daily Gauntlet (⭐ First Try)'
-      : '⚔️ Start New Gauntlet Attempt';
+    data.attemptsToday === 0 ? "Play today's gauntlet" : 'Play another attempt';
 }
 
 await initSplash();

@@ -9,6 +9,7 @@
     <title>Dice Chess Daily — Gauntlet</title>
     <link rel="modulepreload" href="game.js" />
     <link rel="stylesheet" href="dice.css" />
+    <link rel="stylesheet" href="portraits.css" />
     <style>
       :root {
         --bg: #0f172a;
@@ -76,9 +77,8 @@
         outline-offset: 2px;
       }
       .header-bar {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         gap: 0.45rem;
         background: var(--panel);
@@ -109,6 +109,10 @@
         font-size: 0.82rem;
         font-weight: 700;
       }
+      .toolbar .icon-btn {
+        min-inline-size: max(32px, var(--target-size));
+        padding-inline: 0.3rem;
+      }
       .ladder-strip {
         display: grid;
         grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -120,9 +124,12 @@
         border-radius: 8px;
         padding: 0.25rem 0.2rem;
         text-align: center;
-        font-size: 0.68rem;
+        font-size: clamp(0.58rem, 2.15vw, 0.72rem);
         color: var(--muted);
         font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .ladder-step.cleared {
         border-color: #22c55e;
@@ -148,6 +155,23 @@
         gap: 0.5rem;
         font-size: 0.78rem;
         color: #f0f9ff;
+      }
+      .match-clocks {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 0.35rem;
+      }
+      .match-clocks div {
+        text-align: center;
+      }
+      .clock-label {
+        display: block;
+        margin-block-end: 0.15rem;
+        font-size: 0.63rem;
+        color: var(--muted);
+      }
+      .match-clocks .clock-box {
+        padding-inline: 0.35rem;
       }
       .card {
         background: var(--panel);
@@ -182,12 +206,6 @@
         width: 72px;
         height: 72px;
         margin: 0 auto;
-      }
-      .avatar-sm svg,
-      .avatar-lg svg {
-        width: 100%;
-        height: 100%;
-        display: block;
       }
       .opp-name {
         font-size: 0.9rem;
@@ -342,6 +360,9 @@
         grid-template-columns: 1fr 1.6fr;
         gap: 0.45rem;
       }
+      #resign-dialog .action-row {
+        margin-top: 0.8rem;
+      }
       .btn-primary {
         border: 0;
         border-radius: 10px;
@@ -365,6 +386,16 @@
       .btn-secondary:disabled {
         opacity: 0.42;
         cursor: not-allowed;
+      }
+      .match-roll {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        margin-block-end: 0.5rem;
+        padding-inline: 0.15rem;
+      }
+      .match-roll .dice {
+        flex: 0 0 auto;
       }
       .turn-status {
         align-self: center;
@@ -526,11 +557,33 @@
           <div class="brand-sub" id="header-sub">Loading gauntlet…</div>
         </div>
         <div class="toolbar">
-          <button class="icon-btn" id="btn-sound" type="button">
-            🔊 Sound
+          <button
+            class="icon-btn"
+            id="btn-sound"
+            type="button"
+            aria-label="Mute sound"
+            title="Mute sound"
+          >
+            🔊
           </button>
-          <button class="icon-btn" id="btn-rules" type="button">? Rules</button>
-          <button class="icon-btn" id="btn-lb" type="button">🏆 Ranks</button>
+          <button
+            class="icon-btn"
+            id="btn-rules"
+            type="button"
+            aria-label="Rules"
+            title="Rules"
+          >
+            ?
+          </button>
+          <button
+            class="icon-btn"
+            id="btn-lb"
+            type="button"
+            aria-label="Ranks"
+            title="Ranks"
+          >
+            🏆
+          </button>
         </div>
       </header>
 
@@ -542,9 +595,8 @@
 
       <aside class="micro-guide hidden" id="micro-guide">
         <span>
-          🎲 <strong>3 dice</strong> = piece types you move this turn (up to 3
-          micro-moves). 👑 <strong>No check/checkmate</strong> — capture the
-          enemy King!
+          <strong>Capture the king.</strong> The dice show which pieces you can
+          move.
         </span>
         <button
           class="icon-btn"
@@ -556,17 +608,40 @@
         </button>
       </aside>
 
+      <section id="view-connection-error" class="card hidden" role="status">
+        <p>Couldn't load the gauntlet. Check your connection and try again.</p>
+        <button class="btn-primary" id="btn-retry-start" type="button">
+          Try again
+        </button>
+      </section>
+
       <!-- Active Game View -->
       <section id="view-game" class="hidden" aria-label="Active Match">
         <div class="strip" style="margin-bottom: 0.5rem">
           <div class="opp-left">
-            <div class="avatar-sm" id="opp-avatar"></div>
+            <div class="avatar-sm" id="opp-avatar" aria-hidden="true"></div>
             <div>
               <div class="opp-name" id="opp-name">Rolly</div>
               <div class="opp-bubble" id="opp-bubble">Let's roll!</div>
             </div>
           </div>
-          <div class="clock-box" id="opp-clock" aria-live="off">03:00</div>
+          <div class="match-clocks">
+            <div>
+              <span class="clock-label">Rival</span>
+              <div class="clock-box" id="opp-clock" aria-live="off">03:00</div>
+            </div>
+            <div>
+              <span class="clock-label">You</span>
+              <div class="clock-box" id="player-clock" aria-live="off">
+                03:00
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="match-roll">
+          <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
+          <span class="turn-status" id="turn-status" role="status"></span>
         </div>
 
         <div class="board-wrap">
@@ -579,12 +654,13 @@
         </div>
 
         <div class="controls-panel" style="margin-top: 0.5rem">
-          <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
           <div class="action-row">
             <button class="btn-secondary" id="btn-undo" type="button">
               ↩️ Undo
             </button>
-            <span class="turn-status" id="turn-status" role="status"></span>
+            <button class="btn-secondary" id="btn-resign" type="button">
+              End run
+            </button>
             <button
               class="btn-secondary hidden"
               id="btn-retry-turn"
@@ -593,13 +669,13 @@
               Retry turn
             </button>
           </div>
+          <p id="run-feedback" class="turn-status hidden" role="status"></p>
           <div class="strip" style="padding: 0.35rem 0.5rem">
             <div style="display: flex; flex-wrap: wrap; gap: 0.4rem">
               <span class="pill" id="streak-pill">0 Wins · 0t</span>
               <span class="pill hidden" id="first-try-pill">⭐ First Try</span>
               <span class="pill pill-rival hidden" id="rival-pill"></span>
             </div>
-            <div class="clock-box" id="player-clock" aria-live="off">03:00</div>
           </div>
         </div>
       </section>
@@ -629,7 +705,7 @@
           class="card"
           style="background: var(--panel-soft); text-align: center"
         >
-          <div class="avatar-lg" id="next-boss-avatar"></div>
+          <div class="avatar-lg" id="next-boss-avatar" aria-hidden="true"></div>
           <h3 id="next-boss-name">Next Challenger</h3>
           <p
             id="next-boss-summary"
@@ -688,11 +764,12 @@
             📋 Copy Card
           </button>
           <button class="btn-primary" id="btn-post-comment" type="button">
-            💬 Post Comment
+            Share to Scores Thread
           </button>
         </div>
         <p
           id="share-feedback"
+          role="status"
           style="font-size: 0.8rem; color: var(--muted); text-align: center"
         ></p>
         <button class="btn-primary" id="btn-play-again" type="button">
@@ -700,6 +777,19 @@
         </button>
       </section>
     </div>
+
+    <dialog id="resign-dialog" closedby="any" aria-labelledby="resign-title">
+      <div class="dialog-head">
+        <h2 id="resign-title">End this run?</h2>
+      </div>
+      <p>Your current match will count as a loss. You can try again today.</p>
+      <form class="action-row" method="dialog">
+        <button class="btn-secondary" value="cancel" autofocus>
+          Keep playing
+        </button>
+        <button class="btn-primary" value="end">End run</button>
+      </form>
+    </dialog>
 
     <!-- Rules Dialog -->
     <dialog id="rules-dialog" closedby="any" aria-labelledby="rules-title">
