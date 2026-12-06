@@ -189,12 +189,18 @@ function setupLeaderboardTabs(): void {
 
 function setupGameplayControls(): void {
   document.getElementById('btn-undo')?.addEventListener('click', () => {
-    if (isSubmitting || pendingMoves.length === 0) return;
+    const lastMove = pendingMoves.at(-1);
+    if (isSubmitting || !lastMove) return;
     stopBoardMotion();
     pendingMoves = pendingMoves.slice(0, -1);
     selectedSquare = null;
     turnSubmitFailed = false;
     renderAll();
+    document
+      .querySelector<HTMLButtonElement>(
+        `[data-square="${lastMove.slice(0, 2)}"]`,
+      )
+      ?.focus({ preventScroll: true });
   });
 
   document.getElementById('btn-retry-turn')?.addEventListener('click', () => {
@@ -202,18 +208,44 @@ function setupGameplayControls(): void {
   });
 }
 
-function setupRunLifecycleControls(): void {
+function setupMatchMenu(): void {
+  const menu = document.querySelector<HTMLDetailsElement>('#match-menu');
+  const trigger = menu?.querySelector('summary');
   const resignDialog =
     document.querySelector<HTMLDialogElement>('#resign-dialog');
-  document.getElementById('btn-resign')?.addEventListener('click', () => {
-    if (!isSubmitting) resignDialog?.showModal();
+  if (!menu || !trigger || !resignDialog) return;
+
+  document.addEventListener('pointerdown', (event) => {
+    if (
+      menu.open &&
+      event.target instanceof Node &&
+      !menu.contains(event.target)
+    ) {
+      menu.open = false;
+    }
   });
-  resignDialog?.addEventListener('submit', (event) => {
-    if ((event.submitter as HTMLButtonElement | null)?.value === 'end') {
+  menu.addEventListener('keydown', (event) => {
+    if (menu.open && event.key === 'Escape') {
+      event.preventDefault();
+      menu.open = false;
+      trigger.focus();
+    }
+  });
+  document.getElementById('btn-resign')?.addEventListener('click', () => {
+    if (isSubmitting || currentRun?.status !== 'in_game') return;
+    menu.open = false;
+    trigger.focus({ preventScroll: true });
+    resignDialog.showModal();
+  });
+  resignDialog.addEventListener('submit', (event) => {
+    if (event.submitter?.getAttribute('value') === 'resign') {
       void handleResign();
     }
   });
+}
 
+function setupRunLifecycleControls(): void {
+  setupMatchMenu();
   document.getElementById('btn-next-stage')?.addEventListener('click', () => {
     void handleStartOrAdvance(false);
   });
@@ -293,6 +325,12 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
     promoDialog.close();
   }
 
+  if (
+    run.activeGame?.gameInstanceId !== currentRun?.activeGame?.gameInstanceId
+  ) {
+    document.getElementById('match-menu')?.removeAttribute('open');
+    document.querySelector<HTMLDialogElement>('#resign-dialog[open]')?.close();
+  }
   document.getElementById('run-feedback')?.classList.add('hidden');
   currentRun = run;
   pendingMoves = [];
@@ -819,12 +857,9 @@ function renderDiceTray(
 }
 
 function renderTurnActions(turnView: TurnView): void {
-  const undoBtn = document.getElementById(
-    'btn-undo',
-  ) as HTMLButtonElement | null;
-  if (undoBtn) {
-    undoBtn.disabled = isSubmitting || pendingMoves.length === 0;
-  }
+  const canUndo =
+    pendingMoves.length > 0 && !turnView.isTurnComplete && !isSubmitting;
+  document.getElementById('btn-undo')?.classList.toggle('hidden', !canUndo);
   document
     .getElementById('btn-retry-turn')
     ?.classList.toggle('hidden', !turnSubmitFailed);
@@ -1122,7 +1157,7 @@ async function handleResign(): Promise<void> {
       guestId: getOrCreateGuestId(),
       runId: currentRun.runId,
     });
-    lastOutcomeText = 'Run ended';
+    lastOutcomeText = 'You resigned';
     isSubmitting = false;
     applyRunUpdate(rsp.run);
   } catch (err) {
@@ -1130,10 +1165,10 @@ async function handleResign(): Promise<void> {
     if (await reconcileRunFromServer()) return;
     const feedback = document.getElementById('run-feedback');
     if (feedback) {
-      feedback.textContent = 'Could not end the run. Try again.';
+      feedback.textContent = 'Could not resign. Try again.';
       feedback.classList.remove('hidden');
     }
-    console.error('Failed to end run', err);
+    console.error('Failed to resign', err);
   }
 }
 

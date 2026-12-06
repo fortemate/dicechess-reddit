@@ -72,7 +72,8 @@
         min-inline-size: var(--target-size);
         cursor: pointer;
       }
-      button:focus-visible {
+      button:focus-visible,
+      .match-menu summary:focus-visible {
         outline: 2px solid #ffffff;
         outline-offset: 2px;
       }
@@ -112,6 +113,38 @@
       .toolbar .icon-btn {
         min-inline-size: max(32px, var(--target-size));
         padding-inline: 0.3rem;
+      }
+      .match-menu {
+        position: relative;
+        grid-area: 1 / 3;
+        justify-self: end;
+      }
+      .match-menu summary {
+        display: grid;
+        place-items: center;
+        min-inline-size: max(32px, var(--target-size));
+        min-block-size: var(--target-size);
+        list-style: none;
+        cursor: pointer;
+      }
+      .match-menu summary::-webkit-details-marker {
+        display: none;
+      }
+      .match-menu-panel {
+        position: absolute;
+        z-index: 4;
+        inset-block-start: calc(100% + 0.35rem);
+        inset-inline-end: 0;
+        min-inline-size: 7rem;
+        padding: 0.3rem;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 8px 20px #0006;
+      }
+      .match-menu-panel button {
+        inline-size: 100%;
+        color: #fca5a5;
       }
       .ladder-strip {
         display: grid;
@@ -388,14 +421,33 @@
         cursor: not-allowed;
       }
       .match-roll {
-        display: flex;
+        display: grid;
+        grid-template-columns: max-content max-content 1fr;
         align-items: center;
-        gap: 0.65rem;
+        gap: 0.25rem 0.65rem;
         margin-block-end: 0.5rem;
         padding-inline: 0.15rem;
       }
-      .match-roll .dice {
-        flex: 0 0 auto;
+      @media (max-width: 360px) {
+        .micro-guide {
+          padding-block: 0.3rem;
+        }
+        .opp-name {
+          font-size: 0.84rem;
+        }
+        .opp-bubble {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow: hidden;
+        }
+        .match-roll .dice {
+          gap: 0.5rem;
+        }
+      }
+      .match-roll .turn-status {
+        grid-column: 1 / -1;
+        min-block-size: 1.25rem;
       }
       .turn-status {
         align-self: center;
@@ -641,7 +693,30 @@
 
         <div class="match-roll">
           <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
-          <span class="turn-status" id="turn-status" role="status"></span>
+          <button class="icon-btn hidden" id="btn-undo" type="button">
+            Undo
+          </button>
+          <details class="match-menu" id="match-menu">
+            <summary
+              class="icon-btn"
+              aria-label="Match menu"
+              title="Match menu"
+            >
+              ⋯
+            </summary>
+            <div class="match-menu-panel">
+              <button
+                class="btn-secondary"
+                id="btn-resign"
+                type="button"
+                aria-haspopup="dialog"
+              >
+                Resign
+              </button>
+            </div>
+          </details>
+          <output class="turn-status" id="turn-status"></output>
+          <output id="run-feedback" class="turn-status hidden"></output>
         </div>
 
         <div class="board-wrap">
@@ -654,22 +729,13 @@
         </div>
 
         <div class="controls-panel" style="margin-top: 0.5rem">
-          <div class="action-row">
-            <button class="btn-secondary" id="btn-undo" type="button">
-              ↩️ Undo
-            </button>
-            <button class="btn-secondary" id="btn-resign" type="button">
-              End run
-            </button>
-            <button
-              class="btn-secondary hidden"
-              id="btn-retry-turn"
-              type="button"
-            >
-              Retry turn
-            </button>
-          </div>
-          <p id="run-feedback" class="turn-status hidden" role="status"></p>
+          <button
+            class="btn-secondary hidden"
+            id="btn-retry-turn"
+            type="button"
+          >
+            Retry turn
+          </button>
           <div class="strip" style="padding: 0.35rem 0.5rem">
             <div style="display: flex; flex-wrap: wrap; gap: 0.4rem">
               <span class="pill" id="streak-pill">0 Wins · 0t</span>
@@ -780,14 +846,16 @@
 
     <dialog id="resign-dialog" closedby="any" aria-labelledby="resign-title">
       <div class="dialog-head">
-        <h2 id="resign-title">End this run?</h2>
+        <h2 id="resign-title">Resign this match?</h2>
       </div>
-      <p>Your current match will count as a loss. You can try again today.</p>
+      <p>
+        Resigning ends your run and counts as a loss. You can try again today.
+      </p>
       <form class="action-row" method="dialog">
         <button class="btn-secondary" value="cancel" autofocus>
           Keep playing
         </button>
-        <button class="btn-primary" value="end">End run</button>
+        <button class="btn-primary" value="resign">Resign</button>
       </form>
     </dialog>
 
