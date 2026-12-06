@@ -65,6 +65,7 @@ let selectedSquare: string | null = null;
 let isSubmitting = false;
 let botReplayLabel = '';
 let turnSubmitFailed = false;
+let clockGame: RunState['activeGame'] = null;
 let clockBasePerfMs = performance.now();
 let clockElapsedAtSyncMs = 0;
 let autoTimeoutTriggered = false;
@@ -337,22 +338,7 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   selectedSquare = null;
   turnSubmitFailed = false;
   autoTimeoutTriggered = false;
-  clockBasePerfMs = performance.now();
-
-  if (typeof serverNowMs === 'number') {
-    serverClockOffsetMs = serverNowMs - Date.now();
-  }
-
-  if (run.activeGame) {
-    const syncRefMs =
-      typeof serverNowMs === 'number' ? serverNowMs : run.updatedAtMs;
-    clockElapsedAtSyncMs = Math.max(
-      0,
-      syncRefMs - run.activeGame.turnStartedAtMs,
-    );
-  } else {
-    clockElapsedAtSyncMs = 0;
-  }
+  syncRunClock(run, serverNowMs);
 
   if (!dailyInfo || dailyInfo.dayKey !== run.dayKey) {
     void refreshDailyPreviewState()
@@ -937,6 +923,10 @@ async function submitPendingTurn(): Promise<void> {
       moves: pendingMoves,
     });
     const receivedAt = performance.now();
+    if (requestEpoch === runUpdateEpoch) {
+      syncRunClock(rsp.run, rsp.serverNowMs);
+      updateClockDisplay();
+    }
     await boardMotionFinished();
     if (requestEpoch === runUpdateEpoch && rsp.botReplay) {
       await showBotMoves(
@@ -1301,11 +1291,22 @@ function tickUtcResetBanner(): void {
   }
 }
 
-function updateClockDisplay(): void {
-  if (currentRun?.status !== 'in_game' || !currentRun.activeGame) {
-    return;
+function syncRunClock(run: RunState, serverNowMs?: number): void {
+  clockGame = run.activeGame;
+  clockBasePerfMs = performance.now();
+
+  if (typeof serverNowMs === 'number') {
+    serverClockOffsetMs = serverNowMs - Date.now();
   }
-  const active = currentRun.activeGame;
+
+  clockElapsedAtSyncMs = clockGame
+    ? Math.max(0, (serverNowMs ?? run.updatedAtMs) - clockGame.turnStartedAtMs)
+    : 0;
+}
+
+function updateClockDisplay(): void {
+  const active = clockGame;
+  if (!active) return;
   const elapsedMs =
     clockElapsedAtSyncMs + Math.max(0, performance.now() - clockBasePerfMs);
   const remainingMs = Math.max(0, active.playerRemainingMs - elapsedMs);
