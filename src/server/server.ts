@@ -66,6 +66,7 @@ import {
   type PlayerIdentity,
   type StoredRunState,
 } from './db.ts';
+import { opponentAlgorithm, registerAshbyOpeningBook } from './opponent.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -331,7 +332,14 @@ async function routeStartRun(
     };
   }
 
-  const launched = prepareStageLaunch(synced, deps, synced.revision + 1);
+  const openingBookReady =
+    synced.currentStage === 6 && (await registerAshbyOpeningBook());
+  const launched = prepareStageLaunch(
+    synced,
+    deps,
+    synced.revision + 1,
+    openingBookReady,
+  );
   const cas = await dbSaveRunCas(launched, synced.revision);
   if (!cas.committed || !cas.run) {
     if (cas.run) {
@@ -356,6 +364,7 @@ function prepareStageLaunch(
   run: StoredRunState,
   deps: ServerDeps,
   targetRevision: number,
+  openingBookReady = false,
 ): StoredRunState {
   const opponent = getStageOpponent(run.currentStage);
   let baseFen = STANDARD_START_FEN;
@@ -374,7 +383,7 @@ function prepareStageLaunch(
     const botMoves = chooseBotTurn(
       baseFen,
       botRoll,
-      opponent.boss.engineAlgorithm,
+      opponentAlgorithm(opponent, 1, openingBookReady),
     );
     const botOutcome = completeTurnAndAdvance(baseFen, botRoll, botMoves, 1);
     baseFen = botOutcome.nextFen;
@@ -516,7 +525,7 @@ async function routeSubmitTurn(
   const botMoves = chooseBotTurn(
     playerOutcome.nextFen,
     botRoll,
-    boss.engineAlgorithm,
+    opponentAlgorithm(activeGame.opponent, botPly),
   );
   const botOutcome = completeTurnAndAdvance(
     playerOutcome.nextFen,

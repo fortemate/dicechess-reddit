@@ -660,8 +660,15 @@
         </button>
       </aside>
 
-      <section id="view-connection-error" class="card hidden" role="status">
-        <p>Couldn't load the gauntlet. Check your connection and try again.</p>
+      <section
+        id="view-connection-error"
+        class="card hidden"
+        aria-label="Connection error"
+      >
+        <output
+          >Couldn't load the gauntlet. Check your connection and try
+          again.</output
+        >
         <button class="btn-primary" id="btn-retry-start" type="button">
           Try again
         </button>
@@ -833,11 +840,10 @@
             Share to Scores Thread
           </button>
         </div>
-        <p
+        <output
           id="share-feedback"
-          role="status"
           style="font-size: 0.8rem; color: var(--muted); text-align: center"
-        ></p>
+        ></output>
         <button class="btn-primary" id="btn-play-again" type="button">
           ⚔️ Start New Gauntlet Attempt
         </button>

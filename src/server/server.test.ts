@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
   type Context,
   redis,
   reddit,
   runWithContext,
+  settings,
 } from '@devvit/web/server';
+import { DiceChess } from '@fortemate/dicechess-engine';
 import {
   Endpoint,
   type ErrorRsp,
@@ -231,6 +234,69 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(timeoutRsp.data.stageOutcome, 'loss');
     assert.equal(timeoutRsp.data.outcomeReason, 'timeout');
     assert.equal(timeoutRsp.data.run.status, 'finished');
+  });
+
+  it('uses the private book only for the Stage 6 opening and returns to aggressive afterwards', async (t) => {
+    const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const openingRoll = ['P', 'P', 'P'] as const;
+    const openingMoves = ['a2a3', 'b2b3', 'c2c3'];
+    const openingKey = STANDARD_START_FEN.split(' ').slice(0, 4).join(' ');
+    const packedBook = gzipSync(
+      `${openingKey} PPP	${openingMoves.join(',')}`,
+    ).toString('base64');
+    const readSettings = t.mock.method(settings, 'get', async () => packedBook);
+    const getBestMove = t.mock.method(DiceChess, 'getBestMove');
+    const paused: StoredRunState = {
+      ...start.data.run,
+      playerKey: 'user:t2_alice',
+      currentStage: 6,
+      openingRoll,
+      wins: 5,
+      activeGame: null,
+      status: 'paused_between_games',
+    };
+    await dbSaveRun(paused);
+
+    const opened = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const active = opened.data.run.activeGame!;
+    assert.equal(opened.status, 200);
+    assert.deepEqual([...active.lastBotMoves].sort(), openingMoves);
+    assert.equal(active.plyNumber, 2);
+    assert.equal(readSettings.mock.callCount(), 1);
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'ashby-opening',
+    );
+
+    const responseMoves = chooseBotTurn(
+      active.baseFen,
+      active.currentRoll,
+      'greedy',
+    );
+    getBestMove.mock.resetCalls();
+    const response = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
+      runId: paused.runId,
+      gameInstanceId: active.gameInstanceId,
+      plyNumber: active.plyNumber,
+      moves: responseMoves,
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'aggressive',
+    );
+    assert.equal(readSettings.mock.callCount(), 1);
+
+    await dbSaveRun({ ...paused, currentStage: 12, wins: 11 });
+    getBestMove.mock.resetCalls();
+    const ascended = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(ascended.status, 200);
+    assert.equal(ascended.data.run.activeGame?.opponent.boss.id, 'ashby');
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'aggressive',
+    );
+    assert.equal(readSettings.mock.callCount(), 1);
   });
 
   it('advances stage on win, increments Ashby hunt on Stage 6, holds stage on draw, and avoids leaking earlier rank onto weaker runs', async () => {

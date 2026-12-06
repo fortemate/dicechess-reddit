@@ -23,6 +23,15 @@
       "asUser": ["SUBMIT_COMMENT"]
     }
   },
+  "settings": {
+    "global": {
+      "ashbyOpeningBook": {
+        "type": "string",
+        "label": "Ashby opening book",
+        "isSecret": true
+      }
+    }
+  },
   "menu": {
     "items": [
       {
