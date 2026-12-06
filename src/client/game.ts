@@ -851,7 +851,8 @@ function renderDiceTray(
     const isPlayable = !isSpent && playIdx !== -1;
     if (isPlayable) playablePool.splice(playIdx, 1);
 
-    const state = isSpent ? 'spent' : isPlayable ? 'playable' : 'unavailable';
+    const unspentState = isPlayable ? 'playable' : 'unavailable';
+    const state = isSpent ? 'spent' : unspentState;
     tray.append(createDie(face, side, state));
   }
 }
