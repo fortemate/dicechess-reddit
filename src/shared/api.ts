@@ -146,6 +146,14 @@ export type SubmitTurnReq = {
   readonly moves: readonly string[];
 };
 
+export type BeginTurnClockReq = Omit<SubmitTurnReq, 'moves'>;
+
+export type BeginTurnClockRsp = {
+  readonly serverNowMs: number;
+  readonly turnStartedAtMs: number;
+  readonly revision: number;
+};
+
 export type SubmitTurnRsp = {
   readonly serverNowMs: number;
   readonly run: RunState;
@@ -197,6 +205,7 @@ export const Endpoint = {
   GetDailyState: 'api/daily-state',
   GetLeaderboards: 'api/leaderboards',
   StartRun: 'api/run/start',
+  BeginTurnClock: 'api/run/turn/ready',
   SubmitTurn: 'api/run/turn',
   PauseRun: 'api/run/pause',
   ResignRun: 'api/run/resign',
@@ -209,6 +218,7 @@ export const EndpointMethod = {
   [Endpoint.GetDailyState]: 'GET',
   [Endpoint.GetLeaderboards]: 'GET',
   [Endpoint.StartRun]: 'POST',
+  [Endpoint.BeginTurnClock]: 'POST',
   [Endpoint.SubmitTurn]: 'POST',
   [Endpoint.PauseRun]: 'POST',
   [Endpoint.ResignRun]: 'POST',

@@ -13,6 +13,7 @@ import {
 import { DiceChess } from '@fortemate/dicechess-engine';
 import {
   Endpoint,
+  type BeginTurnClockRsp,
   type ErrorRsp,
   type GetDailyStateRsp,
   type LeaderboardsBundle,
@@ -22,6 +23,7 @@ import {
   type StartRunRsp,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
+import { botReplayDurationMs } from '../shared/bot-replay.ts';
 import {
   getStageOpponent,
   STANDARD_START_FEN,
@@ -235,6 +237,106 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(timeoutRsp.data.stageOutcome, 'loss');
     assert.equal(timeoutRsp.data.outcomeReason, 'timeout');
     assert.equal(timeoutRsp.data.run.status, 'finished');
+  });
+
+  it('starts the player clock after the bot replay acknowledgement and keeps that start across duplicates', async () => {
+    const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(start.status, 200);
+    const { run } = start.data;
+    const game = run.activeGame!;
+    assert.equal(game.turnStartedAtMs, mockNowMs);
+
+    const turn = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
+      runId: run.runId,
+      gameInstanceId: game.gameInstanceId,
+      plyNumber: game.plyNumber,
+      moves: chooseBotTurn(game.baseFen, game.currentRoll, 'greedy'),
+    });
+    assert.equal(turn.status, 200);
+    const next = turn.data.run.activeGame!;
+    const replayMs = botReplayDurationMs(turn.data.lastBotMoves.length);
+    assert.ok(replayMs > 0);
+    assert.ok(next.turnStartedAtMs > mockNowMs + replayMs);
+
+    const ready = {
+      runId: run.runId,
+      gameInstanceId: next.gameInstanceId,
+      plyNumber: next.plyNumber,
+    };
+    const stale = await postJson<ErrorRsp>(Endpoint.BeginTurnClock, {
+      ...ready,
+      plyNumber: game.plyNumber,
+    });
+    assert.equal(stale.status, 409);
+
+    mockNowMs += replayMs + 50;
+    const clockStart = mockNowMs;
+    const starts = await Promise.all(
+      [ready, ready].map((request) =>
+        postJson<BeginTurnClockRsp>(Endpoint.BeginTurnClock, request),
+      ),
+    );
+    for (const ack of starts) {
+      assert.equal(ack.status, 200);
+      assert.equal(ack.data.turnStartedAtMs, clockStart);
+      assert.equal(ack.data.revision, turn.data.run.revision + 1);
+    }
+
+    mockNowMs += 500;
+    const repeated = await postJson<BeginTurnClockRsp>(
+      Endpoint.BeginTurnClock,
+      ready,
+    );
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.data.turnStartedAtMs, clockStart);
+
+    const response = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
+      ...ready,
+      moves: chooseBotTurn(next.baseFen, next.currentRoll, 'greedy'),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.data.run.activeGame?.playerRemainingMs,
+      next.playerRemainingMs - 500 + 2_000,
+    );
+  });
+
+  it('bounds the opening replay allowance when the player leaves or the acknowledgement is late', async () => {
+    const initial = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const { run } = initial.data;
+    await dbSaveRun({
+      ...run,
+      playerKey: 'user:t2_alice',
+      currentStage: 2,
+      status: 'paused_between_games',
+      activeGame: null,
+    });
+    const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(start.status, 200);
+    const game = start.data.run.activeGame!;
+    assert.equal(game.plyNumber, 2);
+    assert.ok(game.lastBotMoves.length > 0);
+    assert.equal(
+      game.turnStartedAtMs,
+      mockNowMs + botReplayDurationMs(game.lastBotMoves.length) + 1_000,
+    );
+
+    mockNowMs = game.turnStartedAtMs + game.playerRemainingMs - 1;
+    const ready = await postJson<BeginTurnClockRsp>(Endpoint.BeginTurnClock, {
+      runId: run.runId,
+      gameInstanceId: game.gameInstanceId,
+      plyNumber: game.plyNumber,
+    });
+    assert.equal(ready.status, 200);
+    assert.equal(ready.data.turnStartedAtMs, game.turnStartedAtMs);
+    assert.equal(ready.data.revision, start.data.run.revision);
+    const resumed = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(resumed.data.run.status, 'in_game');
+
+    mockNowMs += 1;
+    const expired = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(expired.data.run.status, 'finished');
+    assert.equal(expired.data.run.activeGame, null);
   });
 
   it('uses the private book only for the Stage 6 opening and selects Tactician for other Ashby turns', async (t) => {

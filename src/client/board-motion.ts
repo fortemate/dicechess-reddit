@@ -1,8 +1,15 @@
+import {
+  BOT_REPLAY_GAP_MS,
+  BOT_REPLAY_SLIDE_MS,
+} from '../shared/bot-replay.ts';
 import type { BoardMotionStep, Side } from '../shared/engine.ts';
 import { PIECE_IMAGES } from './pieces.ts';
 
 const FILES = 'abcdefgh';
-const SLIDE_MS = 220;
+const PLAYER_SLIDE_MS = 220;
+
+type BoardMotionKind = 'player' | 'bot';
+type PieceSlide = { img: HTMLImageElement; x: number; y: number };
 
 let motion:
   | {
@@ -29,6 +36,7 @@ export function boardMotionFinished(): Promise<void> | undefined {
 export function animateBoardMoves(
   steps: readonly BoardMotionStep[],
   side: Side,
+  kind: BoardMotionKind = 'player',
 ): Promise<void> | undefined {
   stopBoardMotion();
   const board = document.getElementById('board');
@@ -59,7 +67,7 @@ export function animateBoardMoves(
     { signal },
   );
 
-  const finished = playSteps(layer, side, steps, signal)
+  const finished = playSteps(layer, side, steps, kind, signal)
     .catch((err) => console.warn('Board animation failed', err))
     .finally(() => {
       if (motion?.controller === controller) stopBoardMotion();
@@ -72,25 +80,45 @@ function playSteps(
   layer: HTMLElement,
   side: Side,
   steps: readonly BoardMotionStep[],
+  kind: BoardMotionKind,
   signal: AbortSignal,
 ): Promise<void> {
+  const durationMs = kind === 'bot' ? BOT_REPLAY_SLIDE_MS : PLAYER_SLIDE_MS;
   return steps.reduce(
-    (finished, step) =>
-      finished.then(() => playStep(layer, side, step, signal)),
+    (previous, step, index) =>
+      previous.then(async () => {
+        if (signal.aborted) return;
+        const slides = renderStep(layer, side, step);
+        if (kind === 'bot' && index > 0) {
+          await waitForGap(signal);
+          if (signal.aborted) return;
+        }
+        return playSlides(slides, durationMs, signal);
+      }),
     Promise.resolve(),
   );
 }
 
-async function playStep(
+function waitForGap(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, BOT_REPLAY_GAP_MS);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+function renderStep(
   layer: HTMLElement,
   side: Side,
   step: BoardMotionStep,
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted) return;
+): PieceSlide[] {
   const destinations = slideDestinations(step);
   const sprites = document.createDocumentFragment();
-  const slides: { img: HTMLImageElement; x: number; y: number }[] = [];
+  const slides: PieceSlide[] = [];
   for (const [square, piece] of step.before) {
     const src = PIECE_IMAGES[piece];
     if (!src) continue;
@@ -109,6 +137,14 @@ async function playStep(
     }
   }
   layer.replaceChildren(sprites);
+  return slides;
+}
+
+async function playSlides(
+  slides: readonly PieceSlide[],
+  durationMs: number,
+  signal: AbortSignal,
+): Promise<void> {
   const animations = slides.map(({ img, x, y }) =>
     img.animate(
       [
@@ -116,7 +152,7 @@ async function playStep(
         { transform: `translate(${x * 100}%, ${y * 100}%)` },
       ],
       {
-        duration: SLIDE_MS,
+        duration: durationMs,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         fill: 'forwards',
       },

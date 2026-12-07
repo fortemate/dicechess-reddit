@@ -6,6 +6,8 @@ import {
   Endpoint,
   EndpointMethod,
   type ActiveGameSnapshot,
+  type BeginTurnClockReq,
+  type BeginTurnClockRsp,
   type ErrorRsp,
   type GetDailyStateRsp,
   type LeaderboardsBundle,
@@ -21,6 +23,7 @@ import {
   type SubmitTurnReq,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
+import { botReplayDurationMs } from '../shared/bot-replay.ts';
 import {
   GAUNTLET_LADDER,
   getCommunityHuntStatus,
@@ -69,6 +72,7 @@ import {
 import { selectOpponentBot, type OpponentBot } from './opponent.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
+const REPLAY_DELIVERY_GRACE_MS = 1_000;
 
 export interface ServerDeps {
   readonly now: () => number;
@@ -84,6 +88,7 @@ type AnyRsp =
   | GetDailyStateRsp
   | LeaderboardsBundle
   | StartRunRsp
+  | BeginTurnClockRsp
   | SubmitTurnRsp
   | PauseRunRsp
   | ResignRunRsp
@@ -167,6 +172,11 @@ async function dispatchEndpoint(
       return routeGetLeaderboards(parsedUrl, deps);
     case Endpoint.StartRun:
       return routeStartRun(await readJson<StartRunReq>(reqMsg), deps);
+    case Endpoint.BeginTurnClock:
+      return routeBeginTurnClock(
+        await readJson<BeginTurnClockReq>(reqMsg),
+        deps,
+      );
     case Endpoint.SubmitTurn:
       return routeSubmitTurn(await readJson<SubmitTurnReq>(reqMsg), deps);
     case Endpoint.PauseRun:
@@ -409,8 +419,7 @@ function prepareStageLaunch(
   }
 
   const currentRoll = rollForTurn(plyNumber, run.openingRoll, deps.random);
-  // Sample clock timestamp AFTER bot computation so bot thinking is never billed to the player.
-  const turnStartedAtMs = deps.now();
+  const nowMs = deps.now();
   const activeGame: ActiveGameSnapshot = {
     gameInstanceId: `${run.runId}:s${run.currentStage}:g${targetRevision}`,
     stage: run.currentStage,
@@ -421,7 +430,7 @@ function prepareStageLaunch(
     currentRoll,
     playerRemainingMs: INITIAL_CLOCK_MS,
     botRemainingMs: INITIAL_CLOCK_MS,
-    turnStartedAtMs,
+    turnStartedAtMs: latestPlayerClockStart(nowMs, lastBotMoves.length),
     lastBotMoves,
     botLine,
   };
@@ -431,25 +440,19 @@ function prepareStageLaunch(
     ...rest,
     status: 'in_game',
     activeGame,
-    updatedAtMs: turnStartedAtMs,
+    updatedAtMs: nowMs,
   };
 }
 
-async function routeSubmitTurn(
-  req: SubmitTurnReq,
-  deps: ServerDeps,
-): Promise<SubmitTurnRsp> {
-  if (
-    !req.runId ||
-    typeof req.gameInstanceId !== 'string' ||
-    !Array.isArray(req.moves)
-  ) {
-    throw new HttpError(400, 'Missing runId, gameInstanceId, or moves');
-  }
-  const identity = currentIdentity(req.guestId);
-  assertValidMutatingIdentity(identity);
+function latestPlayerClockStart(nowMs: number, botMoveCount: number): number {
+  if (botMoveCount === 0) return nowMs;
+  return nowMs + botReplayDurationMs(botMoveCount) + REPLAY_DELIVERY_GRACE_MS;
+}
 
-  const run = await requireAuthorizedRun(req.runId, identity);
+function requireActiveTurn(
+  run: StoredRunState,
+  req: BeginTurnClockReq,
+): ActiveGameSnapshot {
   if (run.status !== 'in_game' || !run.activeGame) {
     throw new HttpError(409, 'Run does not have an active game in progress');
   }
@@ -466,6 +469,58 @@ async function routeSubmitTurn(
       `Stale ply ${req.plyNumber}; expected ${activeGame.plyNumber}`,
     );
   }
+  return activeGame;
+}
+
+async function routeBeginTurnClock(
+  req: BeginTurnClockReq,
+  deps: ServerDeps,
+): Promise<BeginTurnClockRsp> {
+  if (!req.runId || typeof req.gameInstanceId !== 'string') {
+    throw new HttpError(400, 'Missing runId or gameInstanceId');
+  }
+  const identity = currentIdentity(req.guestId);
+  assertValidMutatingIdentity(identity);
+  let run = await requireAuthorizedRun(req.runId, identity);
+  let activeGame = requireActiveTurn(run, req);
+  const nowMs = deps.now();
+  // The client can finish replay early. Leaving the view or missing the
+  // acknowledgement still starts the clock at the server's fallback time.
+  if (nowMs < activeGame.turnStartedAtMs) {
+    const saved = await dbSaveRunCas(
+      {
+        ...run,
+        activeGame: { ...activeGame, turnStartedAtMs: nowMs },
+        updatedAtMs: nowMs,
+      },
+      run.revision,
+    );
+    if (!saved.run) throw new HttpError(409, 'Run changed during clock start');
+    run = saved.run;
+    activeGame = requireActiveTurn(run, req);
+  }
+  return {
+    serverNowMs: deps.now(),
+    turnStartedAtMs: activeGame.turnStartedAtMs,
+    revision: run.revision,
+  };
+}
+
+async function routeSubmitTurn(
+  req: SubmitTurnReq,
+  deps: ServerDeps,
+): Promise<SubmitTurnRsp> {
+  if (
+    !req.runId ||
+    typeof req.gameInstanceId !== 'string' ||
+    !Array.isArray(req.moves)
+  ) {
+    throw new HttpError(400, 'Missing runId, gameInstanceId, or moves');
+  }
+  const identity = currentIdentity(req.guestId);
+  assertValidMutatingIdentity(identity);
+  const run = await requireAuthorizedRun(req.runId, identity);
+  const activeGame = requireActiveTurn(run, req);
 
   const nowMs = deps.now();
   const elapsedMs = Math.max(0, nowMs - activeGame.turnStartedAtMs);
@@ -573,8 +628,7 @@ async function routeSubmitTurn(
     run.openingRoll,
     deps.random,
   );
-  // Sample clock start AFTER bot calculation so bot compute never subtracts player time.
-  const turnStartedAtMs = deps.now();
+  const clockSetAtMs = deps.now();
   const updatedGame: ActiveGameSnapshot = {
     gameInstanceId: activeGame.gameInstanceId,
     stage: activeGame.stage,
@@ -585,7 +639,7 @@ async function routeSubmitTurn(
     currentRoll: nextPlayerRoll,
     playerRemainingMs: nextPlayerRemainingMs,
     botRemainingMs: activeGame.botRemainingMs,
-    turnStartedAtMs,
+    turnStartedAtMs: latestPlayerClockStart(clockSetAtMs, botMoves.length),
     lastBotMoves: botMoves,
     ...(botLine ? { botLine } : {}),
   };
@@ -593,7 +647,7 @@ async function routeSubmitTurn(
   const updatedRun: StoredRunState = {
     ...run,
     activeGame: updatedGame,
-    updatedAtMs: turnStartedAtMs,
+    updatedAtMs: clockSetAtMs,
   };
   const cas = await dbSaveRunCas(updatedRun, run.revision);
   if (!cas.committed || !cas.run) {

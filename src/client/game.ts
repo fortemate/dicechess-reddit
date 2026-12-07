@@ -1,5 +1,7 @@
 import {
   Endpoint,
+  type BeginTurnClockReq,
+  type BeginTurnClockRsp,
   type GetDailyStateRsp,
   type LeaderboardEntry,
   type LeaderboardsBundle,
@@ -12,6 +14,7 @@ import {
   type StartRunRsp,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
+import { botReplayDurationMs } from '../shared/bot-replay.ts';
 import {
   DIE_METADATA,
   formatUtcResetCountdown,
@@ -68,6 +71,7 @@ let turnSubmitFailed = false;
 let clockGame: RunState['activeGame'] = null;
 let clockBasePerfMs = performance.now();
 let clockElapsedAtSyncMs = 0;
+let clockStartRequest: Promise<void> | undefined;
 let autoTimeoutTriggered = false;
 let lastOutcomeText = '';
 let activeLbPeriod: LeaderboardPeriod = 'day';
@@ -316,7 +320,11 @@ function setupLightDismissFallback(): void {
     });
 }
 
-function applyRunUpdate(run: RunState, serverNowMs?: number): void {
+function applyRunUpdate(
+  run: RunState,
+  serverNowMs?: number,
+  replayPending = false,
+): void {
   runUpdateEpoch += 1;
   stopBoardMotion();
   const promoDialog = document.getElementById(
@@ -338,7 +346,9 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   selectedSquare = null;
   turnSubmitFailed = false;
   autoTimeoutTriggered = false;
+  clockStartRequest = undefined;
   syncRunClock(run, serverNowMs);
+  if (!replayPending) beginPlayerClock();
 
   if (!dailyInfo || dailyInfo.dayKey !== run.dayKey) {
     void refreshDailyPreviewState()
@@ -355,7 +365,10 @@ function applyRunUpdate(run: RunState, serverNowMs?: number): void {
   if (run.status === 'in_game') void submitPendingTurn();
 }
 
-async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
+async function applyStartResponse(
+  rsp: StartRunRsp,
+  requestStartedAt: number,
+): Promise<void> {
   const active = rsp.run.activeGame;
   const steps =
     active && rsp.stageStarted && active.plyNumber === 2
@@ -367,15 +380,19 @@ async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
       : [];
 
   isSubmitting = steps.length > 0;
-  applyRunUpdate(rsp.run, rsp.serverNowMs);
+  applyRunUpdate(rsp.run, rsp.serverNowMs, isSubmitting);
   if (!active || !steps.length) return;
 
+  const replayEpoch = runUpdateEpoch;
   await showBotMoves(
     steps,
     active.opponent.playerColor,
     active.opponent.boss.name,
+    replayDeadline(rsp.run, rsp.serverNowMs, requestStartedAt),
   );
+  if (replayEpoch !== runUpdateEpoch) return;
   isSubmitting = false;
+  beginPlayerClock();
   renderAll();
   void submitPendingTurn();
 }
@@ -384,14 +401,38 @@ async function showBotMoves(
   steps: readonly BoardMotionStep[],
   side: Side,
   bossName: string,
+  deadline?: number,
 ): Promise<void> {
-  const finished = animateBoardMoves(steps, side);
+  const availableMs =
+    deadline === undefined ? undefined : deadline - performance.now();
+  if (
+    availableMs !== undefined &&
+    availableMs < botReplayDurationMs(steps.length)
+  )
+    return;
+  const finished = animateBoardMoves(steps, side, 'bot');
   if (!finished) return;
+  const stopAtDeadline =
+    availableMs === undefined
+      ? undefined
+      : window.setTimeout(stopBoardMotion, availableMs);
   botReplayLabel = `${bossName} is moving…`;
   const status = document.getElementById('turn-status');
   if (status) status.textContent = botReplayLabel;
   await finished;
+  window.clearTimeout(stopAtDeadline);
   botReplayLabel = '';
+}
+
+function replayDeadline(
+  run: RunState,
+  serverNowMs: number,
+  requestStartedAt: number,
+): number | undefined {
+  if (!run.activeGame) return undefined;
+  // The server sampled its time during this request. Using the full request
+  // duration as an upper bound keeps playback inside the server clock allowance.
+  return requestStartedAt + (run.activeGame.turnStartedAtMs - serverNowMs);
 }
 
 function updateHeaderResetCountdown(): void {
@@ -899,8 +940,9 @@ async function reconcileRunFromServer(): Promise<boolean> {
 }
 
 async function submitPendingTurn(): Promise<void> {
-  if (isSubmitting || !currentRun?.activeGame) return;
-  const active = currentRun.activeGame;
+  const run = currentRun;
+  if (isSubmitting || !run?.activeGame) return;
+  const active = run.activeGame;
   const turnView = getTurnView(
     active.baseFen,
     active.currentRoll,
@@ -915,9 +957,16 @@ async function submitPendingTurn(): Promise<void> {
   const requestEpoch = runUpdateEpoch;
 
   try {
+    await clockStartRequest;
+    if (requestEpoch !== runUpdateEpoch) {
+      isSubmitting = false;
+      void submitPendingTurn();
+      return;
+    }
+    const requestStartedAt = performance.now();
     const rsp = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
       guestId: getOrCreateGuestId(),
-      runId: currentRun.runId,
+      runId: run.runId,
       gameInstanceId: active.gameInstanceId,
       plyNumber: active.plyNumber,
       moves: pendingMoves,
@@ -937,6 +986,7 @@ async function submitPendingTurn(): Promise<void> {
         ),
         active.opponent.playerColor,
         active.opponent.boss.name,
+        replayDeadline(rsp.run, rsp.serverNowMs, requestStartedAt),
       );
     }
     isSubmitting = false;
@@ -1107,6 +1157,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
   if (isSubmitting) return false;
   isSubmitting = true;
   try {
+    const requestStartedAt = performance.now();
     const rsp = await postJson<StartRunRsp>(Endpoint.StartRun, {
       guestId: getOrCreateGuestId(),
       ...(getGuestNickname() ? { guestNickname: getGuestNickname() } : {}),
@@ -1114,7 +1165,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
     });
     lastOutcomeText = '';
     playSoundCue('dice_roll');
-    await applyStartResponse(rsp);
+    await applyStartResponse(rsp, requestStartedAt);
     return true;
   } catch (err) {
     isSubmitting = false;
@@ -1300,15 +1351,64 @@ function syncRunClock(run: RunState, serverNowMs?: number): void {
   }
 
   clockElapsedAtSyncMs = clockGame
-    ? Math.max(0, (serverNowMs ?? run.updatedAtMs) - clockGame.turnStartedAtMs)
+    ? (serverNowMs ?? run.updatedAtMs) - clockGame.turnStartedAtMs
     : 0;
+}
+
+function beginPlayerClock(): void {
+  const run = currentRun;
+  const active = run?.activeGame;
+  const waitingMs = -(
+    clockElapsedAtSyncMs +
+    performance.now() -
+    clockBasePerfMs
+  );
+  if (!run || !active || waitingMs <= 0) return;
+
+  const epoch = runUpdateEpoch;
+  const request: BeginTurnClockReq = {
+    guestId: getOrCreateGuestId(),
+    runId: run.runId,
+    gameInstanceId: active.gameInstanceId,
+    plyNumber: active.plyNumber,
+  };
+  const acknowledge = () =>
+    postJson<BeginTurnClockRsp>(
+      Endpoint.BeginTurnClock,
+      request,
+      AbortSignal.timeout(1_000),
+    );
+  clockStartRequest = acknowledge()
+    .catch((err) => {
+      if (epoch !== runUpdateEpoch) throw err;
+      // The server may have started the clock before the response was lost.
+      // A repeated acknowledgement returns that same authoritative start.
+      return acknowledge();
+    })
+    .then((clock) => {
+      if (epoch !== runUpdateEpoch) return;
+      currentRun = {
+        ...run,
+        revision: clock.revision,
+        activeGame: { ...active, turnStartedAtMs: clock.turnStartedAtMs },
+      };
+      syncRunClock(currentRun, clock.serverNowMs);
+      updateClockDisplay();
+    })
+    .catch((err) => {
+      if (epoch === runUpdateEpoch) {
+        console.warn('Unable to synchronize the player clock', err);
+      }
+    });
 }
 
 function updateClockDisplay(): void {
   const active = clockGame;
   if (!active) return;
-  const elapsedMs =
-    clockElapsedAtSyncMs + Math.max(0, performance.now() - clockBasePerfMs);
+  const elapsedMs = Math.max(
+    0,
+    clockElapsedAtSyncMs + performance.now() - clockBasePerfMs,
+  );
   const remainingMs = Math.max(0, active.playerRemainingMs - elapsedMs);
 
   const playerClockEl = document.getElementById('player-clock');
@@ -1364,11 +1464,16 @@ function describePiece(symbol: string): string {
   return `${side} ${label}`;
 }
 
-async function postJson<T>(endpoint: string, body: unknown): Promise<T> {
+async function postJson<T>(
+  endpoint: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const rsp = await fetch(`/${endpoint}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   if (!rsp.ok) {
     throw new Error(`HTTP ${rsp.status}`);
