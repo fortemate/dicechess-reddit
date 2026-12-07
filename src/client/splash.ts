@@ -156,14 +156,18 @@ function renderSplashLeaders(topLeaders: readonly LeaderboardEntry[]): void {
     const left = document.createElement('span');
     const star = entry.firstTry ? ' ⭐' : '';
     left.textContent = `#${index + 1} ${entry.username}${star}`;
-    const right = document.createElement('span');
-    right.className = 'leader-score';
-    right.textContent = `${entry.wins}W`;
-    right.setAttribute(
-      'aria-label',
-      `${entry.wins} wins in ${entry.totalTurns} turns`,
-    );
-    li.append(left, right);
+    const score = document.createElement('span');
+    score.className = 'leader-score';
+    const shortScore = document.createElement('span');
+    shortScore.textContent = `${entry.wins}W`;
+    shortScore.setAttribute('aria-hidden', 'true');
+    const scoreDetails = document.createElement('span');
+    scoreDetails.className = 'visually-hidden';
+    const wins = entry.wins === 1 ? 'win' : 'wins';
+    const turns = entry.totalTurns === 1 ? 'turn' : 'turns';
+    scoreDetails.textContent = `${entry.wins} ${wins} in ${entry.totalTurns} ${turns}`;
+    score.append(shortScore, scoreDetails);
+    li.append(left, score);
     leadersList.appendChild(li);
   });
 }
