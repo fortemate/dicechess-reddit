@@ -1372,11 +1372,19 @@ function beginPlayerClock(): void {
     gameInstanceId: active.gameInstanceId,
     plyNumber: active.plyNumber,
   };
-  clockStartRequest = postJson<BeginTurnClockRsp>(
-    Endpoint.BeginTurnClock,
-    request,
-    AbortSignal.timeout(Math.ceil(waitingMs)),
-  )
+  const acknowledge = () =>
+    postJson<BeginTurnClockRsp>(
+      Endpoint.BeginTurnClock,
+      request,
+      AbortSignal.timeout(1_000),
+    );
+  clockStartRequest = acknowledge()
+    .catch((err) => {
+      if (epoch !== runUpdateEpoch) throw err;
+      // The server may have started the clock before the response was lost.
+      // A repeated acknowledgement returns that same authoritative start.
+      return acknowledge();
+    })
     .then((clock) => {
       if (epoch !== runUpdateEpoch) return;
       currentRun = {
@@ -1388,7 +1396,9 @@ function beginPlayerClock(): void {
       updateClockDisplay();
     })
     .catch((err) => {
-      console.warn('Using the scheduled player clock start', err);
+      if (epoch === runUpdateEpoch) {
+        console.warn('Unable to synchronize the player clock', err);
+      }
     });
 }
 
