@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@devvit/web": "0.15.6",
-    "@fortemate/dicechess-engine": "0.19.0"
+    "@fortemate/dicechess-engine": "0.19.2"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

@@ -66,7 +66,7 @@ import {
   type PlayerIdentity,
   type StoredRunState,
 } from './db.ts';
-import { opponentAlgorithm, registerAshbyOpeningBook } from './opponent.ts';
+import { selectOpponentBot, type OpponentBot } from './opponent.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -332,13 +332,16 @@ async function routeStartRun(
     };
   }
 
-  const openingBookReady =
-    synced.currentStage === 6 && (await registerAshbyOpeningBook());
+  const opponent = getStageOpponent(synced.currentStage);
+  const openingBot =
+    opponent.playerColor === 'b'
+      ? await selectOpponentBot(opponent, 1)
+      : undefined;
   const launched = prepareStageLaunch(
     synced,
     deps,
     synced.revision + 1,
-    openingBookReady,
+    openingBot,
   );
   const cas = await dbSaveRunCas(launched, synced.revision);
   if (!cas.committed || !cas.run) {
@@ -364,7 +367,7 @@ function prepareStageLaunch(
   run: StoredRunState,
   deps: ServerDeps,
   targetRevision: number,
-  openingBookReady = false,
+  openingBot?: OpponentBot,
 ): StoredRunState {
   const opponent = getStageOpponent(run.currentStage);
   let baseFen = STANDARD_START_FEN;
@@ -383,7 +386,8 @@ function prepareStageLaunch(
     const botMoves = chooseBotTurn(
       baseFen,
       botRoll,
-      opponentAlgorithm(opponent, 1, openingBookReady),
+      openingBot?.algorithm ?? opponent.boss.engineAlgorithm,
+      openingBot?.registry,
     );
     const botOutcome = completeTurnAndAdvance(baseFen, botRoll, botMoves, 1);
     baseFen = botOutcome.nextFen;
@@ -522,10 +526,12 @@ async function routeSubmitTurn(
 
   const botPly = activeGame.plyNumber + 1;
   const botRoll = rollForTurn(botPly, run.openingRoll, deps.random);
+  const bot = await selectOpponentBot(activeGame.opponent, botPly);
   const botMoves = chooseBotTurn(
     playerOutcome.nextFen,
     botRoll,
-    opponentAlgorithm(activeGame.opponent, botPly),
+    bot.algorithm,
+    bot.registry,
   );
   const botOutcome = completeTurnAndAdvance(
     playerOutcome.nextFen,

@@ -29,6 +29,11 @@
         "type": "string",
         "label": "Ashby opening book",
         "isSecret": true
+      },
+      "ashbyTacticianProfile": {
+        "type": "string",
+        "label": "Ashby Tactician profile",
+        "isSecret": true
       }
     }
   },

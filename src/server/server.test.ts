@@ -29,6 +29,7 @@ import {
 } from '../shared/daily.ts';
 import { chooseBotTurn } from '../shared/engine.ts';
 import { dbSaveRun, type StoredRunState } from './db.ts';
+import { selectOpponentBot } from './opponent.ts';
 import { installRedisMock, type RedisMockController } from './redis-mock.ts';
 import { createAppHandler } from './server.ts';
 
@@ -236,14 +237,23 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(timeoutRsp.data.run.status, 'finished');
   });
 
-  it('uses the private book only for the Stage 6 opening and returns to aggressive afterwards', async (t) => {
+  it('uses the private book only for the Stage 6 opening and selects Tactician for other Ashby turns', async (t) => {
     const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     const openingRoll = ['P', 'P', 'P'] as const;
     const openingMoves = ['a2a3', 'b2b3', 'c2c3'];
     const packedBook = deflateRawSync(
       `PPP\t${openingMoves.join(',')}`,
     ).toString('base64');
-    const readSettings = t.mock.method(settings, 'get', async () => packedBook);
+    const profile = JSON.stringify({
+      candidateLimit: 1,
+      kingThreatCp: 0,
+      kingDangerCp: 0,
+      hangingWeight: 0,
+    });
+    const readSettings = t.mock.method(settings, 'getAll', async () => ({
+      ashbyOpeningBook: packedBook,
+      ashbyTacticianProfile: profile,
+    }));
     const getBestMove = t.mock.method(DiceChess, 'getBestMove');
     const paused: StoredRunState = {
       ...start.data.run,
@@ -266,6 +276,14 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
       getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
       'ashby-opening',
     );
+    const openingRegistry = getBestMove.mock.calls[0]?.arguments[2];
+    assert(openingRegistry);
+    assert(
+      DiceChess.getAvailableBots(openingRegistry).some(
+        ({ id }) => id === 'ashby-tactician',
+      ),
+    );
+    assert(!JSON.stringify(opened.data).includes('kingThreatCp'));
 
     const responseMoves = chooseBotTurn(
       active.baseFen,
@@ -282,9 +300,9 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(response.status, 200);
     assert.equal(
       getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
-      'aggressive',
+      'ashby-tactician',
     );
-    assert.equal(readSettings.mock.callCount(), 1);
+    assert.equal(readSettings.mock.callCount(), 2);
 
     await dbSaveRun({ ...paused, currentStage: 12, wins: 11 });
     getBestMove.mock.resetCalls();
@@ -293,9 +311,48 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(ascended.data.run.activeGame?.opponent.boss.id, 'ashby');
     assert.equal(
       getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
-      'aggressive',
+      'ashby-tactician',
     );
-    assert.equal(readSettings.mock.callCount(), 1);
+    const ascendedRegistry = getBestMove.mock.calls[0]?.arguments[2];
+    assert(ascendedRegistry);
+    assert(
+      !DiceChess.getAvailableBots(ascendedRegistry).some(
+        ({ id }) => id === 'ashby-opening',
+      ),
+    );
+    assert.equal(readSettings.mock.callCount(), 3);
+  });
+
+  it('keeps the legal opening book and aggressive fallback when the profile is unavailable', async (t) => {
+    const packedBook = deflateRawSync('PPP\ta2a3,b2b3,c2c3').toString('base64');
+    let profile: string | undefined;
+    const readSettings = t.mock.method(settings, 'getAll', async () => ({
+      ashbyOpeningBook: packedBook,
+      ashbyTacticianProfile: profile,
+    }));
+    const ashby = getStageOpponent(6);
+
+    assert.deepEqual(await selectOpponentBot(getStageOpponent(5), 3), {
+      algorithm: 'aggressive',
+    });
+    assert.equal(readSettings.mock.callCount(), 0);
+
+    const opening = await selectOpponentBot(ashby, 1);
+    assert.equal(opening.algorithm, 'ashby-opening');
+    assert.deepEqual(
+      chooseBotTurn(
+        STANDARD_START_FEN,
+        ['P', 'P', 'P'],
+        opening.algorithm,
+        opening.registry,
+      ).sort(),
+      ['a2a3', 'b2b3', 'c2c3'],
+    );
+
+    profile = '{"candidateLimit":0}';
+    assert.deepEqual(await selectOpponentBot(ashby, 3), {
+      algorithm: 'aggressive',
+    });
   });
 
   it('advances stage on win, increments Ashby hunt on Stage 6, holds stage on draw, and avoids leaking earlier rank onto weaker runs', async () => {

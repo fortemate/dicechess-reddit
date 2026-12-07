@@ -32,8 +32,9 @@ and spoiler-free run cards for the post's score thread. It runs on
   3. **Rampage** (Little Imp) — `checkmate-aware`
   4. **Prowla** (Cat Sorceress) — `greedy-v2`
   5. **Thinkle** (Star Wizard) — `aggressive`
-  6. **Ashby** (Mountain Dragon — Daily Boss) — `aggressive` (Ashby strikes
-     first as White)
+  6. **Ashby** (Mountain Dragon — Daily Boss) — server-configured Tactician with
+     an `aggressive` fallback. Ashby opens as White from the opening book on
+     Stage 6.
   7. **Stage 7+ (Ascended Gauntlet)**: Endless escalating stages until your
      first loss.
 - **3+2 Time Control & Between-Game Pauses**: `3+2` (3 minutes base + 2 seconds

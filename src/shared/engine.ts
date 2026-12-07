@@ -1,4 +1,8 @@
-import { DiceChess, type MoveTree } from '@fortemate/dicechess-engine';
+import {
+  DiceChess,
+  type BotRegistry,
+  type MoveTree,
+} from '@fortemate/dicechess-engine';
 import {
   DIE_FACES,
   formatRollForTurn,
@@ -451,6 +455,7 @@ export function chooseBotTurn(
   baseFen: string,
   roll: readonly DiePiece[],
   algorithm: string,
+  registry?: BotRegistry,
 ): string[] {
   const rolledDfen = buildRolledDfen(baseFen, roll);
   const rootTree = DiceChess.getLegalTurnTree(rolledDfen);
@@ -458,7 +463,7 @@ export function chooseBotTurn(
     return [];
   }
 
-  const result = DiceChess.getBestMove(rolledDfen, { algorithm });
+  const result = DiceChess.getBestMove(rolledDfen, { algorithm }, registry);
   const moves = result.moves.map(
     (m) => `${m.from}${m.to}${(m.promotion ?? '').toLowerCase()}`,
   );
