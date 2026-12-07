@@ -76,7 +76,7 @@ export function animateBoardMoves(
   return finished;
 }
 
-async function playSteps(
+function playSteps(
   layer: HTMLElement,
   side: Side,
   steps: readonly BoardMotionStep[],
@@ -84,15 +84,19 @@ async function playSteps(
   signal: AbortSignal,
 ): Promise<void> {
   const durationMs = kind === 'bot' ? BOT_REPLAY_SLIDE_MS : PLAYER_SLIDE_MS;
-  for (const [index, step] of steps.entries()) {
-    if (signal.aborted) return;
-    const slides = renderStep(layer, side, step);
-    if (kind === 'bot' && index > 0) {
-      await waitForGap(signal);
-      if (signal.aborted) return;
-    }
-    await playSlides(slides, durationMs, signal);
-  }
+  return steps.reduce(
+    (previous, step, index) =>
+      previous.then(async () => {
+        if (signal.aborted) return;
+        const slides = renderStep(layer, side, step);
+        if (kind === 'bot' && index > 0) {
+          await waitForGap(signal);
+          if (signal.aborted) return;
+        }
+        return playSlides(slides, durationMs, signal);
+      }),
+    Promise.resolve(),
+  );
 }
 
 function waitForGap(signal: AbortSignal): Promise<void> {
