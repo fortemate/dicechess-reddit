@@ -1,0 +1,27 @@
+[data-boss-portrait] {
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  border-radius: 22%;
+  background: #374151 url('boss-portraits.jpg') no-repeat;
+  background-size: 300% 200%;
+  box-shadow: inset 0 0 0 1px #fff3;
+}
+
+[data-boss-portrait='rolly'] {
+  background-position: left top;
+}
+[data-boss-portrait='grabby'] {
+  background-position: center top;
+}
+[data-boss-portrait='rampage'] {
+  background-position: right top;
+}
+[data-boss-portrait='prowla'] {
+  background-position: left bottom;
+}
+[data-boss-portrait='thinkle'] {
+  background-position: center bottom;
+}
+[data-boss-portrait='ashby'] {
+  background-position: right bottom;
+}

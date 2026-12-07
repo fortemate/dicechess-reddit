@@ -23,11 +23,25 @@
       "asUser": ["SUBMIT_COMMENT"]
     }
   },
+  "settings": {
+    "global": {
+      "ashbyOpeningBook": {
+        "type": "string",
+        "label": "Ashby opening book",
+        "isSecret": true
+      },
+      "ashbyTacticianProfile": {
+        "type": "string",
+        "label": "Ashby Tactician profile",
+        "isSecret": true
+      }
+    }
+  },
   "menu": {
     "items": [
       {
-        "label": "[Dice Chess Daily] New Daily Post",
-        "description": "Create a new Daily Dice Chess gauntlet post.",
+        "label": "[Dice Chess Daily] Create Gauntlet Post",
+        "description": "Create a playable post that refreshes its challenge daily.",
         "location": "subreddit",
         "endpoint": "/internal/on/menu/new-post"
       }

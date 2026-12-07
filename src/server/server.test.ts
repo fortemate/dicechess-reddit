@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import {
   type Context,
   redis,
   reddit,
   runWithContext,
+  settings,
 } from '@devvit/web/server';
+import { DiceChess } from '@fortemate/dicechess-engine';
 import {
   Endpoint,
   type ErrorRsp,
@@ -26,6 +29,7 @@ import {
 } from '../shared/daily.ts';
 import { chooseBotTurn } from '../shared/engine.ts';
 import { dbSaveRun, type StoredRunState } from './db.ts';
+import { selectOpponentBot } from './opponent.ts';
 import { installRedisMock, type RedisMockController } from './redis-mock.ts';
 import { createAppHandler } from './server.ts';
 
@@ -233,6 +237,124 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(timeoutRsp.data.run.status, 'finished');
   });
 
+  it('uses the private book only for the Stage 6 opening and selects Tactician for other Ashby turns', async (t) => {
+    const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const openingRoll = ['P', 'P', 'P'] as const;
+    const openingMoves = ['a2a3', 'b2b3', 'c2c3'];
+    const packedBook = deflateRawSync(
+      `PPP\t${openingMoves.join(',')}`,
+    ).toString('base64');
+    const profile = JSON.stringify({
+      candidateLimit: 1,
+      kingThreatCp: 0,
+      kingDangerCp: 0,
+      hangingWeight: 0,
+    });
+    const readSettings = t.mock.method(settings, 'getAll', async () => ({
+      ashbyOpeningBook: packedBook,
+      ashbyTacticianProfile: profile,
+    }));
+    const getBestMove = t.mock.method(DiceChess, 'getBestMove');
+    const paused: StoredRunState = {
+      ...start.data.run,
+      playerKey: 'user:t2_alice',
+      currentStage: 6,
+      openingRoll,
+      wins: 5,
+      activeGame: null,
+      status: 'paused_between_games',
+    };
+    await dbSaveRun(paused);
+
+    const opened = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const active = opened.data.run.activeGame!;
+    assert.equal(opened.status, 200);
+    assert.deepEqual([...active.lastBotMoves].sort(), openingMoves);
+    assert.equal(active.plyNumber, 2);
+    assert.equal(readSettings.mock.callCount(), 1);
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'ashby-opening',
+    );
+    const openingRegistry = getBestMove.mock.calls[0]?.arguments[2];
+    assert(openingRegistry);
+    assert(
+      DiceChess.getAvailableBots(openingRegistry).some(
+        ({ id }) => id === 'ashby-tactician',
+      ),
+    );
+    assert(!JSON.stringify(opened.data).includes('kingThreatCp'));
+
+    const responseMoves = chooseBotTurn(
+      active.baseFen,
+      active.currentRoll,
+      'greedy',
+    );
+    getBestMove.mock.resetCalls();
+    const response = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
+      runId: paused.runId,
+      gameInstanceId: active.gameInstanceId,
+      plyNumber: active.plyNumber,
+      moves: responseMoves,
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'ashby-tactician',
+    );
+    assert.equal(readSettings.mock.callCount(), 2);
+
+    await dbSaveRun({ ...paused, currentStage: 12, wins: 11 });
+    getBestMove.mock.resetCalls();
+    const ascended = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    assert.equal(ascended.status, 200);
+    assert.equal(ascended.data.run.activeGame?.opponent.boss.id, 'ashby');
+    assert.equal(
+      getBestMove.mock.calls[0]?.arguments[1]?.algorithm,
+      'ashby-tactician',
+    );
+    const ascendedRegistry = getBestMove.mock.calls[0]?.arguments[2];
+    assert(ascendedRegistry);
+    assert(
+      !DiceChess.getAvailableBots(ascendedRegistry).some(
+        ({ id }) => id === 'ashby-opening',
+      ),
+    );
+    assert.equal(readSettings.mock.callCount(), 3);
+  });
+
+  it('keeps the legal opening book and aggressive fallback when the profile is unavailable', async (t) => {
+    const packedBook = deflateRawSync('PPP\ta2a3,b2b3,c2c3').toString('base64');
+    let profile: string | undefined;
+    const readSettings = t.mock.method(settings, 'getAll', async () => ({
+      ashbyOpeningBook: packedBook,
+      ashbyTacticianProfile: profile,
+    }));
+    const ashby = getStageOpponent(6);
+
+    assert.deepEqual(await selectOpponentBot(getStageOpponent(5), 3), {
+      algorithm: 'aggressive',
+    });
+    assert.equal(readSettings.mock.callCount(), 0);
+
+    const opening = await selectOpponentBot(ashby, 1);
+    assert.equal(opening.algorithm, 'ashby-opening');
+    assert.deepEqual(
+      chooseBotTurn(
+        STANDARD_START_FEN,
+        ['P', 'P', 'P'],
+        opening.algorithm,
+        opening.registry,
+      ).sort(),
+      ['a2a3', 'b2b3', 'c2c3'],
+    );
+
+    profile = '{"candidateLimit":0}';
+    assert.deepEqual(await selectOpponentBot(ashby, 3), {
+      algorithm: 'aggressive',
+    });
+  });
+
   it('advances stage on win, increments Ashby hunt on Stage 6, holds stage on draw, and avoids leaking earlier rank onto weaker runs', async () => {
     const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     const run = start.data.run;
@@ -334,12 +456,23 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(resignRsp.data.run.status, 'finished');
     assert.equal(resignRsp.data.run.dailyRank, 1);
 
-    const shareRsp = await postJson<ShareCommentRsp>(Endpoint.ShareComment, {
+    const legacyPost = await postJson<ShareCommentRsp>(Endpoint.ShareComment, {
       runId: run.runId,
     });
-    assert.equal(shareRsp.status, 200);
-    assert.equal(shareRsp.data.posted, true);
+    assert.equal(legacyPost.status, 200);
+    assert.equal(legacyPost.data.posted, false);
+    assert.equal(postedComments.length, 0);
+
+    await redis.set('score-thread:t3_daily1', 't1_scores');
+    const shares = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        postJson<ShareCommentRsp>(Endpoint.ShareComment, { runId: run.runId }),
+      ),
+    );
+    assert.ok(shares.every((share) => share.status === 200));
+    assert.equal(shares.filter((share) => share.data.posted).length, 1);
     assert.equal(postedComments.length, 1);
+    assert.equal(postedComments[0]!.id, 't1_scores');
     assert.match(postedComments[0]!.text, /Ashby/);
     assert.match(postedComments[0]!.text, /Streak: 6 Wins/);
 

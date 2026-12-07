@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { context, reddit } from '@devvit/web/server';
+import { context, reddit, redis } from '@devvit/web/server';
 import type { TriggerResponse, UiResponse } from '@devvit/web/shared';
 import {
   Endpoint,
@@ -66,6 +66,7 @@ import {
   type PlayerIdentity,
   type StoredRunState,
 } from './db.ts';
+import { selectOpponentBot, type OpponentBot } from './opponent.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -176,10 +177,10 @@ async function dispatchEndpoint(
       return routeShareComment(await readJson<ShareCommentReq>(reqMsg));
     case Endpoint.OnMenuNewPost:
       await drainRequestBody(reqMsg);
-      return routeMenuNewPost(deps);
+      return routeMenuNewPost();
     case Endpoint.OnAppInstall:
       await drainRequestBody(reqMsg);
-      return routeAppInstall(deps);
+      return routeAppInstall();
     default:
       endpoint satisfies never;
       return { error: 'not found', status: 404 };
@@ -331,7 +332,17 @@ async function routeStartRun(
     };
   }
 
-  const launched = prepareStageLaunch(synced, deps, synced.revision + 1);
+  const opponent = getStageOpponent(synced.currentStage);
+  const openingBot =
+    opponent.playerColor === 'b'
+      ? await selectOpponentBot(opponent, 1)
+      : undefined;
+  const launched = prepareStageLaunch(
+    synced,
+    deps,
+    synced.revision + 1,
+    openingBot,
+  );
   const cas = await dbSaveRunCas(launched, synced.revision);
   if (!cas.committed || !cas.run) {
     if (cas.run) {
@@ -356,6 +367,7 @@ function prepareStageLaunch(
   run: StoredRunState,
   deps: ServerDeps,
   targetRevision: number,
+  openingBot?: OpponentBot,
 ): StoredRunState {
   const opponent = getStageOpponent(run.currentStage);
   let baseFen = STANDARD_START_FEN;
@@ -374,7 +386,8 @@ function prepareStageLaunch(
     const botMoves = chooseBotTurn(
       baseFen,
       botRoll,
-      opponent.boss.engineAlgorithm,
+      openingBot?.algorithm ?? opponent.boss.engineAlgorithm,
+      openingBot?.registry,
     );
     const botOutcome = completeTurnAndAdvance(baseFen, botRoll, botMoves, 1);
     baseFen = botOutcome.nextFen;
@@ -513,10 +526,12 @@ async function routeSubmitTurn(
 
   const botPly = activeGame.plyNumber + 1;
   const botRoll = rollForTurn(botPly, run.openingRoll, deps.random);
+  const bot = await selectOpponentBot(activeGame.opponent, botPly);
   const botMoves = chooseBotTurn(
     playerOutcome.nextFen,
     botRoll,
-    boss.engineAlgorithm,
+    bot.algorithm,
+    bot.registry,
   );
   const botOutcome = completeTurnAndAdvance(
     playerOutcome.nextFen,
@@ -1061,6 +1076,9 @@ async function routeShareComment(
   assertValidMutatingIdentity(identity);
 
   const run = await requireAuthorizedRun(req.runId, identity);
+  if (run.status !== 'finished') {
+    throw new HttpError(409, 'Finish your run before sharing it.');
+  }
   const shareText =
     run.shareCardText ??
     formatSpoilerFreeShareCard({
@@ -1088,9 +1106,31 @@ async function routeShareComment(
     };
   }
 
+  const discussionId = await redis.get(scoreThreadKey(context.postId));
+  if (!discussionId?.startsWith('t1_')) {
+    return {
+      posted: false,
+      shareText,
+      reason: 'Copy your card and share it in the post comments.',
+    };
+  }
+
+  // Claim the run before the external write so a retry cannot double-post.
+  const claimed = await redis.hSet(`${scoreThreadKey(context.postId)}:shared`, {
+    [run.runId]: '1',
+  });
+  if (claimed === 0) {
+    return {
+      posted: false,
+      shareText,
+      reason:
+        'A share was already attempted for this card. Check the scores thread or copy your card.',
+    };
+  }
+
   try {
     await reddit.submitComment({
-      id: context.postId,
+      id: discussionId as `t1_${string}`,
       text: shareText,
       runAs: 'USER',
     });
@@ -1164,22 +1204,44 @@ async function requireAuthorizedRun(
   return run;
 }
 
-async function routeMenuNewPost(deps: ServerDeps): Promise<UiResponse> {
-  const dayKey = utcDayKey(deps.now());
+function scoreThreadKey(postId: string): string {
+  return `score-thread:${postId}`;
+}
+
+async function createGauntletPost() {
   const post = await reddit.submitCustomPost({
-    title: `Dice Chess Daily — ${dayKey}`,
+    title: 'Dice Chess Daily • The Gauntlet',
   });
+  try {
+    const discussion = await reddit.submitComment({
+      id: post.id,
+      runAs: 'APP',
+      text: '**Daily gauntlet scores** 🎲\n\nDrop your run card here. Which opening move did you choose today?',
+    });
+    await discussion.distinguish(true);
+    await redis.set(scoreThreadKey(post.id), discussion.id);
+  } catch (err) {
+    console.error(
+      'Could not set up the score thread; copying cards is still available.',
+      err,
+    );
+  }
+  return post;
+}
+
+async function routeMenuNewPost(): Promise<UiResponse> {
+  const post = await createGauntletPost();
   return {
-    showToast: { text: `Post ${post.id} created.`, appearance: 'success' },
+    showToast: {
+      text: 'Dice Chess Daily post created.',
+      appearance: 'success',
+    },
     navigateTo: post.url,
   };
 }
 
-async function routeAppInstall(deps: ServerDeps): Promise<TriggerResponse> {
-  const dayKey = utcDayKey(deps.now());
-  await reddit.submitCustomPost({
-    title: `Dice Chess Daily — ${dayKey}`,
-  });
+async function routeAppInstall(): Promise<TriggerResponse> {
+  await createGauntletPost();
   return {};
 }
 
