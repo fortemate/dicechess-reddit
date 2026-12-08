@@ -112,15 +112,23 @@ async function init(): Promise<void> {
 function setupBoardSizing(): void {
   const match = document.getElementById('view-game');
   const frame = document.querySelector<HTMLElement>('.board-wrap');
-  if (!match || !frame) return;
+  const controls = document.querySelector<HTMLElement>('.controls-panel');
+  if (!match || !frame || !controls) return;
 
   const desktop = window.matchMedia('(min-width: 600px)');
   const fitBoard = () => {
     if (!desktop.matches || match.classList.contains('hidden')) return;
     // Measure the board's page position even when the player has scrolled.
     const boardTop = frame.getBoundingClientRect().top + window.scrollY;
-    const availableHeight = window.innerHeight - boardTop;
+    const bottomPadding = Number.parseFloat(
+      getComputedStyle(document.body).paddingBlockEnd,
+    );
+    const availableHeight = window.innerHeight - boardTop - bottomPadding;
+    const controlsSize =
+      controls.getBoundingClientRect().height +
+      Number.parseFloat(getComputedStyle(controls).marginBlockStart);
     match.style.setProperty('--board-available-height', `${availableHeight}px`);
+    match.style.setProperty('--controls-block-size', `${controlsSize}px`);
   };
 
   const observer = new ResizeObserver(fitBoard);
@@ -128,6 +136,7 @@ function setupBoardSizing(): void {
     '.header-bar, .ladder-strip, .match-opponent, .match-roll',
   );
   for (const panel of panels) observer.observe(panel, { box: 'border-box' });
+  observer.observe(controls, { box: 'border-box' });
   window.addEventListener('resize', fitBoard);
 }
 

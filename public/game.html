@@ -453,18 +453,26 @@
       }
       @media (min-width: 600px) {
         #view-game {
+          --min-roll-width: 350px;
+          --board-room: var(--board-available-height, 440px);
           --match-width: clamp(
-            350px,
-            calc(var(--board-available-height, 448px) - 0.5rem),
+            240px,
+            min(
+              var(--board-room),
+              max(
+                var(--min-roll-width),
+                calc(var(--board-room) - var(--controls-block-size, 0px))
+              )
+            ),
             520px
           );
         }
-        .match-roll,
         .board-wrap {
           width: min(100%, var(--match-width));
-          margin-inline: auto;
         }
         .match-roll {
+          width: min(100%, max(var(--min-roll-width), var(--match-width)));
+          margin-inline: auto;
           column-gap: 0.375rem;
           padding-inline: 0.25rem;
         }
