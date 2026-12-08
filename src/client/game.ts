@@ -91,6 +91,7 @@ async function init(): Promise<void> {
   microGuideDismissed = isMicroGuideDismissed();
   setupLightDismissFallback();
   setupControls();
+  setupBoardSizing();
 
   const guestId = getOrCreateGuestId();
 
@@ -106,6 +107,28 @@ async function init(): Promise<void> {
 
   await loadGame();
   window.setInterval(tickLiveTimers, 250);
+}
+
+function setupBoardSizing(): void {
+  const match = document.getElementById('view-game');
+  const frame = document.querySelector<HTMLElement>('.board-wrap');
+  if (!match || !frame) return;
+
+  const desktop = window.matchMedia('(min-width: 600px)');
+  const fitBoard = () => {
+    if (!desktop.matches || match.classList.contains('hidden')) return;
+    // Measure the board's page position even when the player has scrolled.
+    const boardTop = frame.getBoundingClientRect().top + window.scrollY;
+    const availableHeight = window.innerHeight - boardTop;
+    match.style.setProperty('--board-available-height', `${availableHeight}px`);
+  };
+
+  const observer = new ResizeObserver(fitBoard);
+  const panels = document.querySelectorAll(
+    '.header-bar, .ladder-strip, .match-opponent, .match-roll',
+  );
+  for (const panel of panels) observer.observe(panel, { box: 'border-box' });
+  window.addEventListener('resize', fitBoard);
 }
 
 async function loadGame(): Promise<void> {
