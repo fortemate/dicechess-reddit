@@ -32,7 +32,7 @@ export function setSoundMuted(muted: boolean): void {
   }
 }
 
-function ensureCtx(): AudioContext | null {
+export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctor =
     window.AudioContext ||
@@ -40,9 +40,6 @@ function ensureCtx(): AudioContext | null {
       .webkitAudioContext;
   if (!Ctor) return null;
   audioCtx ??= new Ctor();
-  if (audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {});
-  }
   return audioCtx;
 }
 
@@ -79,8 +76,11 @@ function tone(
 export function playSoundCue(cue: SoundCue): void {
   if (isSoundMuted()) return;
   try {
-    const ctx = ensureCtx();
+    const ctx = getAudioContext();
     if (!ctx) return;
+    if (ctx.state !== 'running' && ctx.state !== 'closed') {
+      void ctx.resume().catch(() => {});
+    }
 
     switch (cue) {
       case 'dice_roll':

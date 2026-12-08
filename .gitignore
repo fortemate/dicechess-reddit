@@ -3,6 +3,7 @@ dist/
 coverage/
 public/*.js
 public/*.js.map
+public/voices/
 .env
 .env.*
 !.env.example

@@ -16,3 +16,12 @@ The 12 SVG piece sprites in [`public/pieces/`](public/pieces/) are the White and
 Black Outline variants from the RhosGFX Vector Chess Pieces Pack, dedicated to
 the public domain under CC0 1.0 Universal. See
 [`licenses/RhosGFX-CC0.txt`](licenses/RhosGFX-CC0.txt).
+
+## Optional character recordings
+
+Fortemate's licensed Dice Chess recordings are generated with ElevenLabs and
+distributed with their own notices when included in an app build. Keep the
+recordings with those notices under the audio license supplied with the pack.
+The repository's AGPL license covers the playback code. Distribution through
+Devvit requires the rights in section 3.4 of the
+[Reddit Developer Terms](https://redditinc.com/policies/developer-terms).

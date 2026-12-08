@@ -29,6 +29,7 @@ import {
   STANDARD_START_FEN,
   utcDayKey,
 } from '../shared/daily.ts';
+import { pickCharacterLine } from '../shared/dialogue.ts';
 import { chooseBotTurn } from '../shared/engine.ts';
 import { dbSaveRun, type StoredRunState } from './db.ts';
 import { selectOpponentBot } from './opponent.ts';
@@ -237,6 +238,11 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.equal(timeoutRsp.data.stageOutcome, 'loss');
     assert.equal(timeoutRsp.data.outcomeReason, 'timeout');
     assert.equal(timeoutRsp.data.run.status, 'finished');
+    assert.equal(
+      timeoutRsp.data.botLine,
+      pickCharacterLine(game.opponent.boss.id, 'win', undefined, () => 0.1)
+        .text,
+    );
   });
 
   it('starts the player clock after the bot replay acknowledgement and keeps that start across duplicates', async () => {
