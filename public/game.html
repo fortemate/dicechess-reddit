@@ -282,7 +282,10 @@
         position: relative;
         display: grid;
         grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-        width: min(100%, 440px);
+        width: min(
+          100%,
+          clamp(240px, var(--board-available-height, 440px), 440px)
+        );
         margin: 0 auto;
         aspect-ratio: 1 / 1;
         border-radius: 10px;
@@ -398,9 +401,13 @@
         background: var(--panel);
         border: 1px solid var(--border);
         border-radius: 12px;
+        margin-block-start: 0.5rem;
         padding: 0.55rem 0.65rem;
         display: grid;
         gap: 0.55rem;
+      }
+      .match-score {
+        padding: 0.35rem 0.5rem;
       }
       .action-row {
         display: grid;
@@ -451,6 +458,15 @@
       #btn-undo {
         grid-area: 1 / 2;
       }
+      @media (max-width: 599px) {
+        .match-roll {
+          width: min(
+            100%,
+            clamp(330px, var(--board-available-height, 440px), 440px)
+          );
+          margin-inline: auto;
+        }
+      }
       @media (min-width: 600px) {
         #view-game {
           --min-roll-width: 350px;
@@ -478,6 +494,73 @@
         }
         .match-roll .dice {
           gap: 0.5rem;
+        }
+      }
+      @supports (grid-template-rows: subgrid) {
+        @media (min-width: 700px) {
+          .shell:has(> #view-game:not(.hidden)) {
+            width: min(100%, 980px);
+            grid-template-columns: minmax(0, 1fr) clamp(204px, 30vw, 260px);
+            grid-template-rows: auto auto auto 1fr;
+            align-items: start;
+            column-gap: 0.85rem;
+          }
+          .shell:has(> #view-game:not(.hidden)) > .header-bar {
+            grid-area: 1 / 1 / 2 / -1;
+          }
+          .shell:has(> #view-game:not(.hidden)) > .ladder-strip {
+            grid-area: 2 / 2;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+          #view-game:not(.hidden) {
+            grid-area: 2 / 1 / -1 / -1;
+            display: grid;
+            grid-template: subgrid / subgrid;
+          }
+          .match-play {
+            grid-area: 1 / 1 / -1 / 2;
+            width: min(100%, clamp(300px, var(--board-room), 600px));
+            align-self: start;
+            justify-self: center;
+          }
+          .match-play .match-roll,
+          .match-play .board-wrap {
+            width: 100%;
+          }
+          .match-play .die-slot {
+            inline-size: clamp(36px, 9dvh, 48px);
+            block-size: clamp(36px, 9dvh, 48px);
+          }
+          .match-opponent {
+            grid-area: 2 / 2;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: start;
+            margin: 0;
+            padding: 0.8rem;
+          }
+          .match-opponent .opp-left {
+            grid-area: 1 / 1 / 2 / -1;
+            display: grid;
+            gap: 0.65rem;
+          }
+          .match-opponent .avatar-sm {
+            width: 80px;
+            height: 80px;
+          }
+          .match-opponent > .icon-btn {
+            grid-area: 1 / 2;
+          }
+          .controls-panel {
+            grid-area: 3 / 2;
+            align-self: start;
+            margin: 0;
+          }
+          .match-score {
+            padding: 0;
+            border: 0;
+            background: transparent;
+          }
         }
       }
       @media (max-width: 360px) {
@@ -735,51 +818,57 @@
           </button>
         </div>
 
-        <div class="match-roll">
-          <div class="dice" id="dice-tray" aria-label="Active Turn Dice"></div>
-          <button class="icon-btn hidden" id="btn-undo" type="button">
-            Undo
-          </button>
-          <div
-            class="clock-box"
-            id="player-clock"
-            role="timer"
-            aria-label="Your time"
-          >
-            03:00
-          </div>
-          <details class="match-menu" id="match-menu">
-            <summary
-              class="icon-btn"
-              aria-label="Match menu"
-              title="Match menu"
+        <div class="match-play">
+          <div class="match-roll">
+            <div
+              class="dice"
+              id="dice-tray"
+              aria-label="Active Turn Dice"
+            ></div>
+            <button class="icon-btn hidden" id="btn-undo" type="button">
+              Undo
+            </button>
+            <div
+              class="clock-box"
+              id="player-clock"
+              role="timer"
+              aria-label="Your time"
             >
-              ⋯
-            </summary>
-            <div class="match-menu-panel">
-              <button
-                class="btn-secondary"
-                id="btn-resign"
-                type="button"
-                aria-haspopup="dialog"
-              >
-                Resign
-              </button>
+              03:00
             </div>
-          </details>
-          <output id="run-feedback" class="turn-status hidden"></output>
+            <details class="match-menu" id="match-menu">
+              <summary
+                class="icon-btn"
+                aria-label="Match menu"
+                title="Match menu"
+              >
+                ⋯
+              </summary>
+              <div class="match-menu-panel">
+                <button
+                  class="btn-secondary"
+                  id="btn-resign"
+                  type="button"
+                  aria-haspopup="dialog"
+                >
+                  Resign
+                </button>
+              </div>
+            </details>
+            <output id="run-feedback" class="turn-status hidden"></output>
+          </div>
+
+          <div class="board-wrap">
+            <div
+              class="board"
+              id="board"
+              role="grid"
+              aria-label="Dice Chess Board"
+            ></div>
+          </div>
         </div>
 
-        <div class="board-wrap">
-          <div
-            class="board"
-            id="board"
-            role="grid"
-            aria-label="Dice Chess Board"
-          ></div>
-        </div>
-
-        <div class="controls-panel" style="margin-top: 0.5rem">
+        <div class="controls-panel">
           <button
             class="btn-secondary hidden"
             id="btn-retry-turn"
@@ -787,7 +876,7 @@
           >
             Retry turn
           </button>
-          <div class="strip" style="padding: 0.35rem 0.5rem">
+          <div class="strip match-score">
             <div style="display: flex; flex-wrap: wrap; gap: 0.4rem">
               <span class="pill" id="streak-pill">0 Wins · 0t</span>
               <span class="pill hidden" id="first-try-pill">⭐ First Try</span>

@@ -11,7 +11,6 @@ import {
   utcDayKey,
   type DailyOpeningRoll,
 } from '../shared/daily.ts';
-import { renderBossPortrait } from './avatars.ts';
 import { createDie } from './dice.ts';
 import { getOrCreateGuestId } from './guest.ts';
 
@@ -114,12 +113,10 @@ function renderSplashOpeningDice(openingRoll: DailyOpeningRoll): void {
 }
 
 function renderSplashCommunityHunt(data: GetDailyStateRsp): void {
-  const avatarEl = document.getElementById('boss-avatar');
   const huntLabelEl = document.getElementById('hunt-label');
   const huntFillEl = document.getElementById('hunt-fill');
   const huntBadgeEl = document.getElementById('hunt-badge');
 
-  renderBossPortrait(avatarEl, data.dailyBoss.id);
   if (huntLabelEl) {
     huntLabelEl.textContent = `${data.communityHuntCount}/${data.communityHuntTarget} beat ${data.dailyBoss.name}`;
   }
