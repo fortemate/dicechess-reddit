@@ -16,8 +16,9 @@ and spoiler-free run cards for the post's score thread. It runs on
 
 1. Tap **Play today's gauntlet** in the post to meet Rolly.
 2. Select a highlighted piece and a marked destination. Each die shows a piece
-   type you can move. Spend as many dice as you can. The turn sends
-   automatically once you've used all playable dice.
+   type you can move. While your turn is in progress, **Undo** reverses your
+   last micro-move. The turn submits automatically once you've used all playable
+   dice.
 3. Capture the other king to win. After a match, face the next opponent or close
    the game and come back later. Your best run ranks for the day.
 
@@ -37,10 +38,11 @@ and spoiler-free run cards for the post's score thread. It runs on
      Stage 6.
   7. **Stage 7+ (Ascended Gauntlet)**: Endless escalating stages until your
      first loss.
-- **3+2 Time Control & Between-Game Pauses**: `3+2` (3 minutes base + 2 seconds
-  increment after a complete turn). You may **pause freely between matches** on
-  the stage-transition screen; active in-game clocks keep ticking server-side if
-  the window closes.
+- **3+2 Time Control & Between-Game Pauses**: Your clock beside the dice starts
+  at 3 minutes and gains 2 seconds after each completed turn. After the
+  opponent's turn, your clock resumes once their move animation finishes. The
+  clock keeps running server-side during your turn if you close the game. You
+  may **pause freely between matches** on the stage-transition screen.
 - **Attempts, Scoring & Leaderboards**:
   - Unlimited daily attempts (your best run counts); your first attempt each UTC
     day earns the **`⭐ First Try`** badge.
