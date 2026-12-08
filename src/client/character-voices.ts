@@ -5,6 +5,7 @@ import { getAudioContext, isSoundMuted } from './audio.ts';
 
 const VOICES_KEY = 'dicechess_daily_voices_enabled';
 const MAX_PLAYBACK_DELAY_MS = 1500;
+const CLIP_FETCH_TIMEOUT_MS = 5000;
 const buffers = new Map<string, Promise<AudioBuffer | undefined>>();
 let playing: AudioBufferSourceNode | undefined;
 let playbackRequest = 0;
@@ -62,12 +63,18 @@ function loadBuffer(
   const cached = buffers.get(id);
   if (cached) return cached;
 
-  const request = fetch(`./voices/${id}.mp3`)
+  const request = fetch(`./voices/${id}.mp3`, {
+    signal: AbortSignal.timeout?.(CLIP_FETCH_TIMEOUT_MS) ?? null,
+  })
     .then(async (response) => {
       if (!response.ok) return undefined;
       return context.decodeAudioData(await response.arrayBuffer());
     })
-    .catch(() => undefined);
+    .catch(() => undefined)
+    .then((buffer) => {
+      if (!buffer) buffers.delete(id);
+      return buffer;
+    });
   buffers.set(id, request);
   return request;
 }

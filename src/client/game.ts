@@ -196,6 +196,7 @@ function setupControls(): void {
       muted = !muted;
       setSoundMuted(muted);
       if (muted) stopCharacterVoice();
+      else prepareActiveVoices();
       renderSoundButton();
     });
   }

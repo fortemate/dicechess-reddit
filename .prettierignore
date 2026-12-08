@@ -4,5 +4,7 @@ coverage
 package-lock.json
 public/*.js
 public/*.js.map
+public/voices/
+.local/
 AGENTS.md
 LICENSE
