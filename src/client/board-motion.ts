@@ -1,5 +1,6 @@
 import {
   BOT_REPLAY_GAP_MS,
+  BOT_REPLAY_ROLL_MS,
   BOT_REPLAY_SLIDE_MS,
 } from '../shared/bot-replay.ts';
 import type { BoardMotionStep, Side } from '../shared/engine.ts';
@@ -8,14 +9,18 @@ import { PIECE_IMAGES } from './pieces.ts';
 const FILES = 'abcdefgh';
 const PLAYER_SLIDE_MS = 220;
 
-type BoardMotionKind = 'player' | 'bot';
+interface BotMotion {
+  readonly onRoll: () => void;
+  readonly onMove: (index: number) => void;
+}
+
 type PieceSlide = { img: HTMLImageElement; x: number; y: number };
 
 let motion:
   | {
       controller: AbortController;
       board: HTMLElement;
-      layer: HTMLElement;
+      layer: HTMLElement | undefined;
       finished: Promise<void>;
     }
   | undefined;
@@ -25,7 +30,7 @@ export function stopBoardMotion(): void {
   if (!active) return;
   motion = undefined;
   active.controller.abort();
-  active.layer.remove();
+  active.layer?.remove();
   active.board.classList.remove('animating');
 }
 
@@ -36,28 +41,28 @@ export function boardMotionFinished(): Promise<void> | undefined {
 export function animateBoardMoves(
   steps: readonly BoardMotionStep[],
   side: Side,
-  kind: BoardMotionKind = 'player',
+  bot?: BotMotion,
 ): Promise<void> | undefined {
   stopBoardMotion();
   const board = document.getElementById('board');
+  if (!board?.parentElement || document.hidden) return;
+
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (
-    !steps.length ||
-    !board?.parentElement ||
-    reducedMotion.matches ||
-    document.hidden ||
-    typeof board.animate !== 'function'
-  ) {
-    return;
-  }
+  const slides =
+    steps.length > 0 &&
+    !reducedMotion.matches &&
+    typeof board.animate === 'function';
+  if (!slides && !bot) return;
 
   const controller = new AbortController();
   const { signal } = controller;
-  const layer = document.createElement('div');
-  layer.className = 'board-motion';
-  layer.setAttribute('aria-hidden', 'true');
-  board.parentElement.append(layer);
-  board.classList.add('animating');
+  const layer = slides ? document.createElement('div') : undefined;
+  if (layer) {
+    layer.className = 'board-motion';
+    layer.setAttribute('aria-hidden', 'true');
+    board.parentElement.append(layer);
+    board.classList.add('animating');
+  }
   reducedMotion.addEventListener('change', stopBoardMotion, { signal });
   document.addEventListener(
     'visibilitychange',
@@ -67,7 +72,10 @@ export function animateBoardMoves(
     { signal },
   );
 
-  const finished = playSteps(layer, side, steps, kind, signal)
+  const playback = layer
+    ? playSteps(layer, side, steps, bot, signal)
+    : playStaticRoll(bot!, steps.length, signal);
+  const finished = playback
     .catch((err) => console.warn('Board animation failed', err))
     .finally(() => {
       if (motion?.controller === controller) stopBoardMotion();
@@ -80,18 +88,23 @@ function playSteps(
   layer: HTMLElement,
   side: Side,
   steps: readonly BoardMotionStep[],
-  kind: BoardMotionKind,
+  bot: BotMotion | undefined,
   signal: AbortSignal,
 ): Promise<void> {
-  const durationMs = kind === 'bot' ? BOT_REPLAY_SLIDE_MS : PLAYER_SLIDE_MS;
+  const durationMs = bot ? BOT_REPLAY_SLIDE_MS : PLAYER_SLIDE_MS;
   return steps.reduce(
     (previous, step, index) =>
       previous.then(async () => {
         if (signal.aborted) return;
         const slides = renderStep(layer, side, step);
-        if (kind === 'bot' && index > 0) {
-          await waitForGap(signal);
+        if (bot) {
+          if (index === 0) bot.onRoll();
+          await waitForPause(
+            signal,
+            index === 0 ? BOT_REPLAY_ROLL_MS : BOT_REPLAY_GAP_MS,
+          );
           if (signal.aborted) return;
+          bot.onMove(index);
         }
         return playSlides(slides, durationMs, signal);
       }),
@@ -99,14 +112,26 @@ function playSteps(
   );
 }
 
-function waitForGap(signal: AbortSignal): Promise<void> {
+async function playStaticRoll(
+  bot: BotMotion,
+  stepCount: number,
+  signal: AbortSignal,
+): Promise<void> {
+  bot.onRoll();
+  await waitForPause(signal, BOT_REPLAY_ROLL_MS);
+  if (signal.aborted || stepCount === 0) return;
+  bot.onMove(stepCount - 1);
+  await waitForPause(signal, BOT_REPLAY_GAP_MS);
+}
+
+function waitForPause(signal: AbortSignal, delayMs: number): Promise<void> {
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', finish);
       resolve();
     };
-    const timer = setTimeout(finish, BOT_REPLAY_GAP_MS);
+    const timer = setTimeout(finish, delayMs);
     signal.addEventListener('abort', finish, { once: true });
   });
 }

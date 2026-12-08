@@ -330,7 +330,7 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     assert.ok(game.lastBotMoves.length > 0);
     assert.equal(
       game.turnStartedAtMs,
-      mockNowMs + botReplayDurationMs(game.lastBotMoves.length) + 1_000,
+      mockNowMs + botReplayDurationMs(game.lastBotMoves.length) + 3_000,
     );
 
     mockNowMs = game.turnStartedAtMs + game.playerRemainingMs - 1;
@@ -349,6 +349,46 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     const expired = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     assert.equal(expired.data.run.status, 'finished');
     assert.equal(expired.data.run.activeGame, null);
+  });
+
+  it('gives the bot roll time to display when the bot must pass', async () => {
+    const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
+    const { run } = start.data;
+    const openingRoll = ['P', 'P', 'P'] as const;
+    const game = {
+      ...run.activeGame!,
+      baseFen: '4k3/8/8/8/8/8/PPPP4/4K3 w - - 0 1',
+      currentRoll: openingRoll,
+    };
+    await dbSaveRun({
+      ...run,
+      playerKey: 'user:t2_alice',
+      openingRoll,
+      activeGame: game,
+    });
+
+    const turn = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
+      runId: run.runId,
+      gameInstanceId: game.gameInstanceId,
+      plyNumber: game.plyNumber,
+      moves: chooseBotTurn(game.baseFen, game.currentRoll, 'greedy'),
+    });
+    assert.equal(turn.status, 200);
+    assert.deepEqual(turn.data.botReplay?.roll, openingRoll);
+    assert.deepEqual(turn.data.lastBotMoves, []);
+    const next = turn.data.run.activeGame!;
+    const replayMs = botReplayDurationMs(0);
+    assert.ok(replayMs > 0);
+    assert.ok(next.turnStartedAtMs > mockNowMs + replayMs);
+
+    mockNowMs += replayMs;
+    const ack = await postJson<BeginTurnClockRsp>(Endpoint.BeginTurnClock, {
+      runId: run.runId,
+      gameInstanceId: next.gameInstanceId,
+      plyNumber: next.plyNumber,
+    });
+    assert.equal(ack.status, 200);
+    assert.equal(ack.data.turnStartedAtMs, mockNowMs);
   });
 
   it('uses the private book only for the Stage 6 opening and selects Tactician for other Ashby turns', async (t) => {

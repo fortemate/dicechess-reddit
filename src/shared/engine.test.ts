@@ -7,6 +7,7 @@ import {
   getTurnView,
   hasImmediateKingThreat,
   parseFenBoard,
+  replayMicroMoves,
   rollForTurn,
 } from './engine.ts';
 
@@ -76,6 +77,21 @@ describe('engine turn-tree & bot integration', () => {
       () => completeTurnAndAdvance(STANDARD_START_FEN, ['P', 'N', 'R'], [], 1),
       /Cannot pass turn/,
     );
+  });
+
+  it('tracks the remaining dice after each replayed move with repeated faces', () => {
+    const blackToMove = STANDARD_START_FEN.replace(' w ', ' b ');
+    const steps = replayMicroMoves(
+      blackToMove,
+      ['N', 'N', 'P'],
+      ['b8c6', 'e7e5', 'g8f6'],
+    );
+
+    assert.deepEqual(
+      steps.map((step) => step.remainingDice),
+      ['PN', 'N', ''],
+    );
+    assert.equal(steps[1]?.before.get('c6'), 'n');
   });
 
   it('detects immediate king capture victory and 100-halfmove draw', () => {
