@@ -243,8 +243,20 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
     const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     assert.equal(start.status, 200);
     const { run } = start.data;
-    const game = run.activeGame!;
+    // Let Rolly choose any legal reply without a random king capture ending the clock test.
+    const openingRoll = ['P', 'P', 'P'] as const;
+    const game = {
+      ...run.activeGame!,
+      baseFen: '4k3/pp4pp/8/8/8/8/PP4PP/4K3 w - - 0 1',
+      currentRoll: openingRoll,
+    };
     assert.equal(game.turnStartedAtMs, mockNowMs);
+    await dbSaveRun({
+      ...run,
+      playerKey: 'user:t2_alice',
+      openingRoll,
+      activeGame: game,
+    });
 
     const turn = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
       runId: run.runId,

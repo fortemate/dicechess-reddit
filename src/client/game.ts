@@ -68,6 +68,7 @@ let selectedSquare: string | null = null;
 let isSubmitting = false;
 let botReplayLabel = '';
 let turnSubmitFailed = false;
+let microGuideDismissed = false;
 let clockGame: RunState['activeGame'] = null;
 let clockBasePerfMs = performance.now();
 let clockElapsedAtSyncMs = 0;
@@ -87,9 +88,9 @@ function currentEstimatedServerNowMs(): number {
 }
 
 async function init(): Promise<void> {
+  microGuideDismissed = isMicroGuideDismissed();
   setupLightDismissFallback();
   setupControls();
-  renderMicroGuide();
 
   const guestId = getOrCreateGuestId();
 
@@ -193,6 +194,14 @@ function setupLeaderboardTabs(): void {
 }
 
 function setupGameplayControls(): void {
+  document
+    .getElementById('btn-dismiss-guide')
+    ?.addEventListener('click', () => {
+      microGuideDismissed = true;
+      dismissMicroGuide();
+      renderTurnMessage('');
+    });
+
   document.getElementById('btn-undo')?.addEventListener('click', () => {
     const lastMove = pendingMoves.at(-1);
     if (isSubmitting || !lastMove) return;
@@ -280,18 +289,6 @@ function setupRunLifecycleControls(): void {
         : 'Nickname kept for this session (storage restricted).';
     }
   });
-}
-
-function renderMicroGuide(): void {
-  const guide = document.getElementById('micro-guide');
-  if (!guide || isMicroGuideDismissed()) return;
-  guide.classList.remove('hidden');
-  document
-    .getElementById('btn-dismiss-guide')
-    ?.addEventListener('click', () => {
-      dismissMicroGuide();
-      guide.classList.add('hidden');
-    });
 }
 
 function setupLightDismissFallback(): void {
@@ -417,8 +414,7 @@ async function showBotMoves(
       ? undefined
       : window.setTimeout(stopBoardMotion, availableMs);
   botReplayLabel = `${bossName} is moving…`;
-  const status = document.getElementById('turn-status');
-  if (status) status.textContent = botReplayLabel;
+  renderTurnMessage(botReplayLabel);
   await finished;
   window.clearTimeout(stopAtDeadline);
   botReplayLabel = '';
@@ -893,26 +889,36 @@ function renderTurnActions(turnView: TurnView): void {
     ?.classList.toggle('hidden', !turnSubmitFailed);
   const resignBtn = document.querySelector<HTMLButtonElement>('#btn-resign');
   if (resignBtn) resignBtn.disabled = isSubmitting;
-  const status = document.getElementById('turn-status');
-  if (!status) return;
 
   if (botReplayLabel) {
-    status.textContent = botReplayLabel;
+    renderTurnMessage(botReplayLabel);
   } else if (turnSubmitFailed) {
-    status.textContent = 'Could not send your turn.';
+    renderTurnMessage('Could not send your turn.');
   } else if (isSubmitting) {
-    status.textContent = turnView.isForcedPass
-      ? 'No legal moves · passing turn…'
-      : 'Sending turn…';
-  } else if (turnView.isTurnComplete) {
-    status.textContent = '';
+    renderTurnMessage(
+      turnView.isForcedPass
+        ? 'No legal moves · passing turn…'
+        : 'Sending turn…',
+    );
   } else {
-    const remaining = turnView.playableDice.length;
-    const hint = selectedSquare
-      ? 'Pick a marked square'
-      : 'Pick a highlighted piece';
-    status.textContent = `${hint} · ${remaining} ${remaining === 1 ? 'move' : 'moves'} left`;
+    renderTurnMessage('');
   }
+}
+
+function renderTurnMessage(message: string): void {
+  const status = document.getElementById('turn-status');
+  if (status && status.textContent !== message) status.textContent = message;
+
+  const showGuide = !message && !microGuideDismissed;
+  document
+    .getElementById('micro-guide')
+    ?.classList.toggle('hidden', !showGuide);
+  document
+    .getElementById('btn-dismiss-guide')
+    ?.classList.toggle('hidden', !showGuide);
+  document
+    .getElementById('opp-bubble')
+    ?.classList.toggle('hidden', !!message || showGuide);
 }
 
 async function reconcileRunFromServer(): Promise<boolean> {
@@ -1412,15 +1418,10 @@ function updateClockDisplay(): void {
   const remainingMs = Math.max(0, active.playerRemainingMs - elapsedMs);
 
   const playerClockEl = document.getElementById('player-clock');
-  const oppClockEl = document.getElementById('opp-clock');
   if (playerClockEl) {
     playerClockEl.textContent = formatClock(remainingMs);
     playerClockEl.classList.toggle('low', remainingMs < 15_000);
   }
-  if (oppClockEl) {
-    oppClockEl.textContent = formatClock(active.botRemainingMs);
-  }
-
   if (remainingMs === 0 && !isSubmitting && !autoTimeoutTriggered) {
     autoTimeoutTriggered = true;
     const expectedEpoch = runUpdateEpoch;

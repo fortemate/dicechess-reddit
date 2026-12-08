@@ -116,7 +116,7 @@
       }
       .match-menu {
         position: relative;
-        grid-area: 1 / 3;
+        grid-area: 1 / 4;
         justify-self: end;
       }
       .match-menu summary {
@@ -178,33 +178,8 @@
         box-shadow: inset 0 -3px 0 #38bdf8;
       }
       .micro-guide {
-        background: #082f49;
-        border: 1px solid #38bdf8;
-        border-radius: 10px;
-        padding: 0.5rem 0.65rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         color: #f0f9ff;
-      }
-      .match-clocks {
-        display: flex;
-        flex: 0 0 auto;
-        gap: 0.35rem;
-      }
-      .match-clocks div {
-        text-align: center;
-      }
-      .clock-label {
-        display: block;
-        margin-block-end: 0.15rem;
-        font-size: 0.63rem;
-        color: var(--muted);
-      }
-      .match-clocks .clock-box {
-        padding-inline: 0.35rem;
       }
       .card {
         background: var(--panel);
@@ -223,6 +198,14 @@
         border: 1px solid var(--border);
         border-radius: 12px;
         padding: 0.45rem 0.65rem;
+      }
+      .match-opponent {
+        margin-block-end: 0.35rem;
+        padding-block: 0.35rem;
+      }
+      .match-opponent > .icon-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
       }
       .opp-left {
         display: flex;
@@ -249,14 +232,22 @@
         color: #cbd5e1;
         font-style: italic;
       }
+      .opp-status {
+        display: block;
+        font-size: 0.76rem;
+        color: var(--muted);
+      }
       .clock-box {
+        grid-area: 1 / 3;
+        min-inline-size: 4rem;
         font-variant-numeric: tabular-nums;
         font-size: 1rem;
         font-weight: 800;
-        padding: 0.3rem 0.6rem;
+        padding: 0.3rem 0.35rem;
         border-radius: 8px;
         background: #0f172a;
         border: 1px solid var(--border);
+        text-align: center;
         white-space: nowrap;
       }
       .clock-box.low {
@@ -422,16 +413,22 @@
       }
       .match-roll {
         display: grid;
-        grid-template-columns: max-content max-content 1fr;
+        grid-template-columns:
+          minmax(0, 1fr)
+          max-content max-content max-content;
         align-items: center;
-        gap: 0.25rem 0.65rem;
-        margin-block-end: 0.5rem;
+        gap: 0.25rem clamp(4px, 1.3vw, 8px);
+        margin-block-end: 0.4rem;
         padding-inline: 0.15rem;
       }
+      .match-roll .dice {
+        grid-area: 1 / 1;
+        justify-content: flex-start;
+      }
+      #btn-undo {
+        grid-area: 1 / 2;
+      }
       @media (max-width: 360px) {
-        .micro-guide {
-          padding-block: 0.3rem;
-        }
         .opp-name {
           font-size: 0.84rem;
         }
@@ -442,12 +439,15 @@
           overflow: hidden;
         }
         .match-roll .dice {
-          gap: 0.5rem;
+          gap: 0.45rem;
+        }
+        .match-roll .die-slot {
+          inline-size: clamp(32px, 11vw, 40px);
+          block-size: clamp(32px, 11vw, 40px);
         }
       }
       .match-roll .turn-status {
         grid-column: 1 / -1;
-        min-block-size: 1.25rem;
       }
       .turn-status {
         align-self: center;
@@ -645,21 +645,6 @@
         aria-label="Boss Ladder"
       ></nav>
 
-      <aside class="micro-guide hidden" id="micro-guide">
-        <span>
-          <strong>Capture the king.</strong> The dice show which pieces you can
-          move.
-        </span>
-        <button
-          class="icon-btn"
-          id="btn-dismiss-guide"
-          type="button"
-          aria-label="Dismiss tip"
-        >
-          OK
-        </button>
-      </aside>
-
       <section
         id="view-connection-error"
         class="card hidden"
@@ -676,26 +661,26 @@
 
       <!-- Active Game View -->
       <section id="view-game" class="hidden" aria-label="Active Match">
-        <div class="strip" style="margin-bottom: 0.5rem">
+        <div class="strip match-opponent">
           <div class="opp-left">
             <div class="avatar-sm" id="opp-avatar" aria-hidden="true"></div>
             <div>
               <div class="opp-name" id="opp-name">Rolly</div>
               <div class="opp-bubble" id="opp-bubble">Let's roll!</div>
+              <p class="micro-guide hidden" id="micro-guide">
+                <strong>Capture the king.</strong> Dice show what can move.
+              </p>
+              <output class="opp-status" id="turn-status"></output>
             </div>
           </div>
-          <div class="match-clocks">
-            <div>
-              <span class="clock-label">Rival</span>
-              <div class="clock-box" id="opp-clock" aria-live="off">03:00</div>
-            </div>
-            <div>
-              <span class="clock-label">You</span>
-              <div class="clock-box" id="player-clock" aria-live="off">
-                03:00
-              </div>
-            </div>
-          </div>
+          <button
+            class="icon-btn hidden"
+            id="btn-dismiss-guide"
+            type="button"
+            aria-label="Dismiss tip"
+          >
+            OK
+          </button>
         </div>
 
         <div class="match-roll">
@@ -703,6 +688,14 @@
           <button class="icon-btn hidden" id="btn-undo" type="button">
             Undo
           </button>
+          <div
+            class="clock-box"
+            id="player-clock"
+            role="timer"
+            aria-label="Your time"
+          >
+            03:00
+          </div>
           <details class="match-menu" id="match-menu">
             <summary
               class="icon-btn"
@@ -722,7 +715,6 @@
               </button>
             </div>
           </details>
-          <output class="turn-status" id="turn-status"></output>
           <output id="run-feedback" class="turn-status hidden"></output>
         </div>
 
@@ -892,7 +884,7 @@
         <strong>4. Gauntlet &amp; 3+2 Clock:</strong> Beat
         <em>Rolly → Grabby → Rampage → Prowla → Thinkle → Ashby</em>, then
         continue into Ascended Mode! Draws hold your stage for a replay. Pause
-        between games anytime; clocks keep ticking during live games.
+        between games anytime; your clock keeps ticking during live games.
       </p>
     </dialog>
 
