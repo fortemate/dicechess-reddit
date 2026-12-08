@@ -8,20 +8,26 @@
 }
 
 [data-boss-portrait='rolly'] {
+  --portrait-glow: #93c55648;
   background-position: left top;
 }
 [data-boss-portrait='grabby'] {
+  --portrait-glow: #daa84d50;
   background-position: center top;
 }
 [data-boss-portrait='rampage'] {
+  --portrait-glow: #f0634c50;
   background-position: right top;
 }
 [data-boss-portrait='prowla'] {
+  --portrait-glow: #ca73db50;
   background-position: left bottom;
 }
 [data-boss-portrait='thinkle'] {
+  --portrait-glow: #7797ef56;
   background-position: center bottom;
 }
 [data-boss-portrait='ashby'] {
+  --portrait-glow: #f6934b50;
   background-position: right bottom;
 }

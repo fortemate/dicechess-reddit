@@ -1114,16 +1114,18 @@ function renderBetweenNextOpponent(
   opp: ReturnType<typeof getStageOpponent>,
 ): void {
   const nameEl = document.getElementById('next-boss-name');
+  const detailsEl = document.getElementById('next-boss-details');
   const summaryEl = document.getElementById('next-boss-summary');
   const epitaphEl = document.getElementById('next-boss-epitaph');
   const nextBtn = document.getElementById('btn-next-stage');
 
   renderBossPortrait(document.getElementById('next-boss-avatar'), opp.boss.id);
-  if (nameEl) {
+  if (nameEl) nameEl.textContent = opp.boss.name;
+  if (detailsEl) {
     const sideLabel =
       opp.playerColor === 'w' ? 'You play White' : 'You play Black';
     const ascended = opp.isAscended ? ` · Ascended +${opp.ascensionTier}` : '';
-    nameEl.textContent = `Next: Stage ${run.currentStage} — ${opp.boss.name} (${sideLabel}${ascended})`;
+    detailsEl.textContent = `Stage ${run.currentStage} · ${sideLabel}${ascended}`;
   }
   if (summaryEl) summaryEl.textContent = opp.boss.summary;
   if (epitaphEl) {

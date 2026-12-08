@@ -240,6 +240,10 @@
         background: var(--panel-soft);
         text-align: center;
       }
+      .between-challenger-heading {
+        display: grid;
+        gap: 0.15rem;
+      }
       .finish-share {
         display: contents;
       }
@@ -629,11 +633,40 @@
           min-inline-size: 0;
         }
         .between-challenger {
-          padding: clamp(0.75rem, 2.4vw, 1.4rem);
+          justify-items: center;
+          gap: 0.65rem;
+          padding: 0;
+          border: 0;
+          background: none;
         }
         .between-challenger .avatar-lg {
-          inline-size: clamp(7rem, 30dvh, 12.75rem);
+          inline-size: min(
+            100%,
+            clamp(7rem, min(38dvh, calc(100dvh - 19rem)), 16rem)
+          );
           block-size: auto;
+          border-radius: clamp(1.05rem, 3vw, 1.8rem);
+          box-shadow:
+            inset 0 0 0 1px #fff3,
+            0 12px 30px #080f1c66,
+            0 0 56px var(--portrait-glow, #e5b96144);
+        }
+        .between-challenger h3 {
+          font-size: clamp(1.55rem, 3vw, 2.1rem);
+          line-height: 1.1;
+        }
+        #next-boss-summary {
+          max-inline-size: 36ch;
+        }
+        #view-between .epitaph-box {
+          max-inline-size: 42ch;
+          padding: 0.55rem 0 0;
+          border: 0;
+          border-block-start: 1px solid var(--border);
+          border-radius: 0;
+          background: none;
+          color: var(--muted);
+          font-size: 0.76rem;
         }
         .finish-share {
           display: grid;
@@ -1000,7 +1033,10 @@
         </div>
         <div class="card between-challenger">
           <div class="avatar-lg" id="next-boss-avatar" aria-hidden="true"></div>
-          <h3 id="next-boss-name">Next Challenger</h3>
+          <div class="between-challenger-heading">
+            <h3 id="next-boss-name">Next Challenger</h3>
+            <p class="opp-status" id="next-boss-details"></p>
+          </div>
           <p
             id="next-boss-summary"
             style="color: var(--muted); font-size: 0.84rem"
