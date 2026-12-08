@@ -39,11 +39,7 @@ export function getAudioContext(): AudioContext | null {
     (window as unknown as { webkitAudioContext?: typeof AudioContext })
       .webkitAudioContext;
   if (!Ctor) return null;
-  audioCtx ??= new Ctor();
-  if (audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {});
-  }
-  return audioCtx;
+  return (audioCtx ??= new Ctor());
 }
 
 function tone(
@@ -81,6 +77,9 @@ export function playSoundCue(cue: SoundCue): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
+    if (ctx.state !== 'running' && ctx.state !== 'closed') {
+      void ctx.resume().catch(() => {});
+    }
 
     switch (cue) {
       case 'dice_roll':

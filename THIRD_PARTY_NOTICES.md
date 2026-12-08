@@ -23,5 +23,5 @@ Fortemate's licensed Dice Chess recordings are generated with ElevenLabs and
 distributed with their own notices when included in an app build. Keep the
 recordings with those notices under the audio license supplied with the pack.
 The repository's AGPL license covers the playback code. Distribution through
-Devvit requires the rights in
-[Reddit Developer Terms §3.4](https://redditinc.com/policies/developer-terms#3-4-devvit-apps).
+Devvit requires the rights in section 3.4 of the
+[Reddit Developer Terms](https://redditinc.com/policies/developer-terms).

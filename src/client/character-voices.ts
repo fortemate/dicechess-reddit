@@ -108,8 +108,9 @@ export function playCharacterVoice(
   stopCharacterVoice();
   const request = playbackRequest;
   const deadline = performance.now() + MAX_PLAYBACK_DELAY_MS;
-  void loadBuffer(context, line.path)
-    .then((buffer) => {
+  const ready = context.state === 'running' ? undefined : context.resume();
+  void Promise.all([loadBuffer(context, line.path), ready])
+    .then(([buffer]) => {
       if (
         !buffer ||
         request !== playbackRequest ||

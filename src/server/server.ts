@@ -521,6 +521,7 @@ async function routeSubmitTurn(
   assertValidMutatingIdentity(identity);
   const run = await requireAuthorizedRun(req.runId, identity);
   const activeGame = requireActiveTurn(run, req);
+  const { boss, playerColor } = activeGame.opponent;
 
   const nowMs = deps.now();
   const elapsedMs = Math.max(0, nowMs - activeGame.turnStartedAtMs);
@@ -540,6 +541,7 @@ async function routeSubmitTurn(
       run: toPublicRunState(expiredRun),
       lastPlayerMoves: [],
       lastBotMoves: [],
+      botLine: pickCharacterLine(boss.id, 'win', undefined, deps.random).text,
       stageOutcome: 'loss',
       outcomeReason: 'timeout',
       communityHuntCount: hunt.count,
@@ -565,7 +567,6 @@ async function routeSubmitTurn(
 
   const nextPlayerRemainingMs = remainingAfterThink + INCREMENT_MS;
   const nextPlayerTurnCount = activeGame.playerTurnCount + 1;
-  const { boss, playerColor } = activeGame.opponent;
 
   if (playerOutcome.terminalResult) {
     return handleStageTerminal(
