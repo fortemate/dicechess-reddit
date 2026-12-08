@@ -224,12 +224,16 @@ function setupLeaderboardTabs(): void {
     });
 }
 
+function markMicroGuideDismissed(): void {
+  microGuideDismissed = true;
+  dismissMicroGuide();
+}
+
 function setupGameplayControls(): void {
   document
     .getElementById('btn-dismiss-guide')
     ?.addEventListener('click', () => {
-      microGuideDismissed = true;
-      dismissMicroGuide();
+      markMicroGuideDismissed();
       renderTurnMessage('');
     });
 
@@ -370,6 +374,13 @@ function applyRunUpdate(
   }
   document.getElementById('run-feedback')?.classList.add('hidden');
   currentRun = run;
+  if (
+    !microGuideDismissed &&
+    ((run.activeGame?.playerTurnCount ?? 0) > 0 ||
+      run.chronicle.some(({ turns }) => turns > 0))
+  ) {
+    markMicroGuideDismissed();
+  }
   pendingMoves = [];
   selectedSquare = null;
   turnSubmitFailed = false;
