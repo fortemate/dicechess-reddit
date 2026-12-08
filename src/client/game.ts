@@ -115,9 +115,8 @@ function setupBoardSizing(): void {
   const controls = document.querySelector<HTMLElement>('.controls-panel');
   if (!match || !frame || !controls) return;
 
-  const desktop = window.matchMedia('(min-width: 600px)');
   const fitBoard = () => {
-    if (!desktop.matches || match.classList.contains('hidden')) return;
+    if (match.classList.contains('hidden')) return;
     // Measure the board's page position even when the player has scrolled.
     const boardTop = frame.getBoundingClientRect().top + window.scrollY;
     const bottomPadding = Number.parseFloat(
