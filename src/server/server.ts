@@ -667,6 +667,7 @@ async function routeSubmitTurn(
     lastBotMoves: botMoves,
     botReplay,
     ...(botLine ? { botLine } : {}),
+    ...(dialogueEvent ? { dialogueEvent } : {}),
     communityHuntCount: hunt.count,
     communityHuntTarget: hunt.target,
     communityHuntBadge: hunt.badgeLabel,

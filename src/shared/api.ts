@@ -3,6 +3,7 @@ import type {
   DailyOpeningRoll,
   StageOpponent,
 } from './daily.ts';
+import type { DialogueEvent } from './dialogue.ts';
 import type { GameTerminalResult, Side } from './engine.ts';
 
 export type ErrorRsp = {
@@ -164,6 +165,7 @@ export type SubmitTurnRsp = {
     readonly roll: DailyOpeningRoll;
   };
   readonly botLine?: string;
+  readonly dialogueEvent?: DialogueEvent;
   readonly stageOutcome?: StageOutcome;
   readonly outcomeReason?: GameTerminalResult['reason'];
   readonly communityHuntCount: number;

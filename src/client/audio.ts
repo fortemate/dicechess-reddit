@@ -32,7 +32,7 @@ export function setSoundMuted(muted: boolean): void {
   }
 }
 
-function ensureCtx(): AudioContext | null {
+export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctor =
     window.AudioContext ||
@@ -79,7 +79,7 @@ function tone(
 export function playSoundCue(cue: SoundCue): void {
   if (isSoundMuted()) return;
   try {
-    const ctx = ensureCtx();
+    const ctx = getAudioContext();
     if (!ctx) return;
 
     switch (cue) {

@@ -1,5 +1,6 @@
 import {
   Endpoint,
+  type ActiveGameSnapshot,
   type BeginTurnClockReq,
   type BeginTurnClockRsp,
   type GetDailyStateRsp,
@@ -11,6 +12,7 @@ import {
   type RunState,
   type ShareCommentRsp,
   type StageEpitaph,
+  type StageOutcome,
   type StartRunRsp,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
@@ -26,6 +28,7 @@ import {
   utcDayKey,
   type DiePiece,
 } from '../shared/daily.ts';
+import { pickCharacterLine, type DialogueEvent } from '../shared/dialogue.ts';
 import {
   getTurnView,
   parseFenBoard,
@@ -41,6 +44,14 @@ import {
   boardMotionFinished,
   stopBoardMotion,
 } from './board-motion.ts';
+import {
+  hasCharacterVoices,
+  isCharacterVoiceEnabled,
+  playCharacterVoice,
+  preloadCharacterVoices,
+  setCharacterVoiceEnabled,
+  stopCharacterVoice,
+} from './character-voices.ts';
 import { createDie } from './dice.ts';
 import {
   dismissMicroGuide,
@@ -60,6 +71,11 @@ const PROMO_PIECES = [
   { code: 'b', label: 'Bishop' },
   { code: 'n', label: 'Knight' },
 ] as const;
+const OUTCOME_VOICE_EVENT: Record<StageOutcome, DialogueEvent> = {
+  win: 'loss',
+  draw: 'draw',
+  loss: 'win',
+};
 
 let dailyInfo: GetDailyStateRsp | null = null;
 let currentRun: RunState | null = null;
@@ -75,6 +91,8 @@ let clockElapsedAtSyncMs = 0;
 let clockStartRequest: Promise<void> | undefined;
 let autoTimeoutTriggered = false;
 let lastOutcomeText = '';
+let lastOutcomeQuote = '';
+let greetedGameId: string | undefined;
 let activeLbPeriod: LeaderboardPeriod = 'day';
 let cachedLeaderboards: LeaderboardsBundle | null = null;
 let leaderboardLoadError = false;
@@ -177,9 +195,11 @@ function setupControls(): void {
     soundBtn.addEventListener('click', () => {
       muted = !muted;
       setSoundMuted(muted);
+      if (muted) stopCharacterVoice();
       renderSoundButton();
     });
   }
+  setupVoiceControls();
 
   const rulesDialog = document.getElementById(
     'rules-dialog',
@@ -201,6 +221,50 @@ function setupControls(): void {
   setupLeaderboardTabs();
   setupGameplayControls();
   setupRunLifecycleControls();
+}
+
+function setupVoiceControls(): void {
+  const button = document.getElementById('btn-voices');
+  if (!button || !hasCharacterVoices()) return;
+
+  const renderButton = () => {
+    const enabled = isCharacterVoiceEnabled();
+    button.setAttribute('aria-pressed', String(enabled));
+    button.title = enabled ? 'Character voices on' : 'Character voices off';
+  };
+  button.classList.remove('hidden');
+  renderButton();
+  button.addEventListener('click', () => {
+    setCharacterVoiceEnabled(!isCharacterVoiceEnabled());
+    renderButton();
+    renderTurnMessage(
+      document.getElementById('turn-status')?.textContent ?? '',
+    );
+    renderOutcomeQuote('between-outcome-quote');
+    renderOutcomeQuote('finish-outcome-quote');
+    prepareActiveVoices();
+  });
+  document.addEventListener('click', prepareActiveVoices, { once: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopCharacterVoice();
+  });
+  window.addEventListener('pagehide', stopCharacterVoice);
+}
+
+function prepareActiveVoices(): void {
+  const active = currentRun?.activeGame;
+  if (!active || !isCharacterVoiceEnabled()) return;
+  void preloadCharacterVoices(active.opponent.boss.id);
+  if (!isSubmitting) playOpeningVoice(active);
+}
+
+function playOpeningVoice(active: ActiveGameSnapshot): void {
+  if (active.playerTurnCount > 0 || greetedGameId === active.gameInstanceId) {
+    return;
+  }
+  if (playCharacterVoice(active.opponent.boss.id, 'intro', active.botLine)) {
+    greetedGameId = active.gameInstanceId;
+  }
 }
 
 function setupLeaderboardTabs(): void {
@@ -420,7 +484,12 @@ async function applyStartResponse(
 
   isSubmitting = steps.length > 0;
   applyRunUpdate(rsp.run, rsp.serverNowMs, isSubmitting);
-  if (!active || !steps.length) return;
+  if (!active) return;
+  if (rsp.stageStarted) void preloadCharacterVoices(active.opponent.boss.id);
+  if (!steps.length) {
+    if (rsp.stageStarted) playOpeningVoice(active);
+    return;
+  }
 
   const replayEpoch = runUpdateEpoch;
   await showBotMoves(
@@ -433,6 +502,7 @@ async function applyStartResponse(
   isSubmitting = false;
   beginPlayerClock();
   renderAll();
+  playOpeningVoice(active);
   void submitPendingTurn();
 }
 
@@ -960,7 +1030,10 @@ function renderTurnMessage(message: string): void {
     ?.classList.toggle('hidden', !showGuide);
   document
     .getElementById('opp-bubble')
-    ?.classList.toggle('hidden', !!message || showGuide);
+    ?.classList.toggle(
+      'hidden',
+      !!message || (showGuide && !isCharacterVoiceEnabled()),
+    );
 }
 
 async function reconcileRunFromServer(): Promise<boolean> {
@@ -1056,7 +1129,14 @@ async function submitPendingTurn(): Promise<void> {
       };
     }
 
+    if (rsp.stageOutcome && isCharacterVoiceEnabled()) {
+      lastOutcomeQuote = rsp.botLine ?? '';
+    }
     applyRunUpdate(rsp.run, rsp.serverNowMs + performance.now() - receivedAt);
+    const event = rsp.stageOutcome
+      ? OUTCOME_VOICE_EVENT[rsp.stageOutcome]
+      : rsp.dialogueEvent;
+    if (event) playCharacterVoice(active.opponent.boss.id, event, rsp.botLine);
   } catch (err) {
     console.error('Turn submit error', err);
     const reconciled = await reconcileRunFromServer();
@@ -1101,6 +1181,7 @@ function renderBetweenBanner(run: RunState): void {
   const streakEl = document.getElementById('between-streak');
   const bestEl = document.getElementById('between-best');
   const rivalEl = document.getElementById('between-rival');
+  renderOutcomeQuote('between-outcome-quote');
 
   if (titleEl) {
     titleEl.textContent =
@@ -1153,6 +1234,7 @@ function renderFinishedSummary(run: RunState): void {
   const summaryEl = document.getElementById('finish-summary');
   const huntEl = document.getElementById('finish-hunt');
   const cardEl = document.getElementById('finish-card');
+  renderOutcomeQuote('finish-outcome-quote');
 
   if (titleEl) titleEl.textContent = lastOutcomeText || 'Gauntlet Complete';
   bestEl?.classList.toggle('hidden', !run.isNewDailyBest);
@@ -1170,6 +1252,14 @@ function renderFinishedSummary(run: RunState): void {
   if (cardEl) {
     cardEl.textContent = run.shareCardText ?? '';
   }
+}
+
+function renderOutcomeQuote(id: string): void {
+  const quote = document.getElementById(id);
+  if (!quote) return;
+  const show = !!lastOutcomeQuote && isCharacterVoiceEnabled();
+  quote.textContent = show ? `“${lastOutcomeQuote}”` : '';
+  quote.classList.toggle('hidden', !show);
 }
 
 function renderFinishedGuestBox(run: RunState): void {
@@ -1205,6 +1295,7 @@ function formatEpitaph(
 
 async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
   if (isSubmitting) return false;
+  stopCharacterVoice();
   isSubmitting = true;
   try {
     const requestStartedAt = performance.now();
@@ -1214,6 +1305,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
       forceNew,
     });
     lastOutcomeText = '';
+    lastOutcomeQuote = '';
     playSoundCue('dice_roll');
     await applyStartResponse(rsp, requestStartedAt);
     return true;
@@ -1251,7 +1343,7 @@ async function handleResign(): Promise<void> {
     });
     lastOutcomeText = 'You resigned';
     isSubmitting = false;
-    applyRunUpdate(rsp.run);
+    applyLossWithVoice(rsp.run);
   } catch (err) {
     isSubmitting = false;
     if (await reconcileRunFromServer()) return;
@@ -1262,6 +1354,16 @@ async function handleResign(): Promise<void> {
     }
     console.error('Failed to resign', err);
   }
+}
+
+function applyLossWithVoice(run: RunState, serverNowMs?: number): void {
+  const bossId = currentRun?.activeGame?.opponent.boss.id;
+  lastOutcomeQuote =
+    bossId && isCharacterVoiceEnabled()
+      ? pickCharacterLine(bossId, 'win').text
+      : '';
+  applyRunUpdate(run, serverNowMs);
+  if (bossId) playCharacterVoice(bossId, 'win', lastOutcomeQuote);
 }
 
 async function handleCopyShare(): Promise<void> {
@@ -1483,8 +1585,10 @@ function updateClockDisplay(): void {
           if (serverRun.status === 'finished') {
             playSoundCue('game_loss');
             lastOutcomeText = 'Time Expired!';
+            applyLossWithVoice(serverRun, preview?.serverNowMs);
+          } else {
+            applyRunUpdate(serverRun, preview?.serverNowMs);
           }
-          applyRunUpdate(serverRun, preview?.serverNowMs);
           return;
         }
         autoTimeoutTriggered = false;

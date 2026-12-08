@@ -115,6 +115,10 @@
         min-inline-size: max(32px, var(--target-size));
         padding-inline: 0.3rem;
       }
+      #btn-voices[aria-pressed='true'] {
+        border-color: var(--accent);
+        color: #fde68a;
+      }
       .match-menu {
         position: relative;
         grid-area: 1 / 4;
@@ -878,6 +882,16 @@
             🔊
           </button>
           <button
+            class="icon-btn hidden"
+            id="btn-voices"
+            type="button"
+            aria-label="Character voices"
+            aria-pressed="false"
+            title="Character voices off"
+          >
+            🗣️
+          </button>
+          <button
             class="icon-btn"
             id="btn-rules"
             type="button"
@@ -1019,6 +1033,7 @@
         <div class="run-summary">
           <h2 id="between-title">Stage Cleared!</h2>
           <p id="between-streak" style="color: #fde68a; font-weight: 700"></p>
+          <p class="opp-bubble hidden" id="between-outcome-quote"></p>
           <span
             id="between-best"
             class="pill pill-record hidden"
@@ -1071,6 +1086,7 @@
             >🏆 New Daily Personal Best!</span
           >
           <p id="finish-summary" style="color: #fde68a; font-weight: 800"></p>
+          <p class="opp-bubble hidden" id="finish-outcome-quote"></p>
           <p
             id="finish-hunt"
             style="color: var(--muted); font-size: 0.84rem"

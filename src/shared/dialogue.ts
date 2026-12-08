@@ -5,6 +5,7 @@ import {
   type DailyOpeningRoll,
 } from './daily.ts';
 import { cryptoRandomFloat } from './engine.ts';
+import { CHARACTER_VOICE_LINES } from './voice-lines.ts';
 
 export type DialogueEvent =
   | 'intro'
@@ -245,7 +246,7 @@ export function pickCharacterLine(
   lastLineId?: string,
   random: () => number = cryptoRandomFloat,
 ): DialogueLine {
-  const pool = SCRIPTS[bossId][event];
+  const pool = CHARACTER_VOICE_LINES[bossId]?.[event] ?? SCRIPTS[bossId][event];
   const entries: DialogueLine[] = pool.map((text, index) => ({
     id: `${bossId}_${event}_${index + 1}`,
     bossId,
