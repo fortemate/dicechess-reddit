@@ -223,6 +223,29 @@
         height: 72px;
         margin: 0 auto;
       }
+      .between-actions {
+        display: grid;
+        gap: inherit;
+        position: sticky;
+        inset-block-end: max(0.35rem, env(safe-area-inset-bottom, 0px));
+        background: var(--panel);
+      }
+      @media (min-height: 680px), (min-width: 390px) and (min-height: 640px) {
+        .avatar-lg {
+          width: 96px;
+          height: 96px;
+        }
+      }
+      @media (max-height: 639px) {
+        #view-between,
+        #view-between > .card {
+          padding: 0.45rem;
+          gap: 0.35rem;
+        }
+        #view-between .epitaph-box {
+          padding-block: 0.35rem;
+        }
+      }
       .opp-name {
         font-size: 0.9rem;
         font-weight: 800;
@@ -778,12 +801,14 @@
           ></p>
           <div class="epitaph-box" id="next-boss-epitaph"></div>
         </div>
-        <button class="btn-primary" id="btn-next-stage" type="button">
-          ⚔️ Play Next Stage
-        </button>
-        <button class="btn-secondary" id="btn-pause" type="button">
-          ⏸️ Pause &amp; Continue Later
-        </button>
+        <div class="between-actions">
+          <button class="btn-primary" id="btn-next-stage" type="button">
+            ⚔️ Play Next Stage
+          </button>
+          <button class="btn-secondary" id="btn-pause" type="button">
+            ⏸️ Pause &amp; Continue Later
+          </button>
+        </div>
         <p
           id="pause-note"
           class="hidden"
