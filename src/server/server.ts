@@ -72,7 +72,9 @@ import {
 import { selectOpponentBot, type OpponentBot } from './opponent.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
-const REPLAY_DELIVERY_GRACE_MS = 1_000;
+// The acknowledgement usually starts the clock earlier. This also allows the
+// saved turn to reach the player when Reddit's storage or transport is slow.
+const REPLAY_DELIVERY_GRACE_MS = 3_000;
 
 export interface ServerDeps {
   readonly now: () => number;
@@ -365,9 +367,10 @@ async function routeStartRun(
     throw new HttpError(409, 'Run state changed concurrently; please retry');
   }
   await dbRecordStageAttempt(cas.run.dayKey, cas.run.currentStage);
+  const publicRun = await toPublicRunWithRival(cas.run);
   return {
     serverNowMs: deps.now(),
-    run: await toPublicRunWithRival(cas.run),
+    run: publicRun,
     resumed: true,
     stageStarted: true,
   };
@@ -430,7 +433,10 @@ function prepareStageLaunch(
     currentRoll,
     playerRemainingMs: INITIAL_CLOCK_MS,
     botRemainingMs: INITIAL_CLOCK_MS,
-    turnStartedAtMs: latestPlayerClockStart(nowMs, lastBotMoves.length),
+    turnStartedAtMs: latestPlayerClockStart(
+      nowMs,
+      plyNumber === 2 ? lastBotMoves.length : undefined,
+    ),
     lastBotMoves,
     botLine,
   };
@@ -444,8 +450,8 @@ function prepareStageLaunch(
   };
 }
 
-function latestPlayerClockStart(nowMs: number, botMoveCount: number): number {
-  if (botMoveCount === 0) return nowMs;
+function latestPlayerClockStart(nowMs: number, botMoveCount?: number): number {
+  if (botMoveCount === undefined) return nowMs;
   return nowMs + botReplayDurationMs(botMoveCount) + REPLAY_DELIVERY_GRACE_MS;
 }
 
@@ -658,12 +664,14 @@ async function routeSubmitTurn(
     );
   }
 
-  const hunt = getCommunityHuntStatus(
-    await dbGetCommunityHuntCount(run.dayKey),
-  );
+  const [publicRun, huntCount] = await Promise.all([
+    toPublicRunWithRival(cas.run),
+    dbGetCommunityHuntCount(run.dayKey),
+  ]);
+  const hunt = getCommunityHuntStatus(huntCount);
   return {
     serverNowMs: deps.now(),
-    run: await toPublicRunWithRival(cas.run),
+    run: publicRun,
     lastPlayerMoves: req.moves,
     lastBotMoves: botMoves,
     botReplay,

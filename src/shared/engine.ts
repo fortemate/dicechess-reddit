@@ -250,14 +250,18 @@ export function getTurnView(
   };
 }
 
-/** Recover the board before each accepted move for clients replaying a turn. */
+interface BotReplayStep extends BoardMotionStep {
+  readonly remainingDice: string;
+}
+
+/** Recover the board before each move and the dice pool after it. */
 export function replayMicroMoves(
   baseFen: string,
   roll: DailyOpeningRoll,
   moves: readonly string[],
-): BoardMotionStep[] {
+): BotReplayStep[] {
   let dfen = buildRolledDfen(baseFen, roll);
-  const steps: BoardMotionStep[] = [];
+  const steps: BotReplayStep[] = [];
   for (const move of moves) {
     const next = DiceChess.applyMove(
       dfen,
@@ -266,7 +270,11 @@ export function replayMicroMoves(
       move.slice(4) || undefined,
     );
     if (!next) return [];
-    steps.push({ before: parseFenBoard(dfen).pieces, move });
+    steps.push({
+      before: parseFenBoard(dfen).pieces,
+      move,
+      remainingDice: (next.trim().split(/\s+/)[6] ?? '').toUpperCase(),
+    });
     dfen = next;
   }
   return steps;

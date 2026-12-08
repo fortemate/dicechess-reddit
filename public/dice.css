@@ -40,3 +40,29 @@
 .die-slot.unavailable .die-face {
   opacity: 0.58;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dice.rolling .die-face {
+    animation: die-roll 320ms ease-out both;
+  }
+
+  .dice.rolling .die-slot:nth-child(2) .die-face {
+    animation-delay: 35ms;
+  }
+
+  .dice.rolling .die-slot:nth-child(3) .die-face {
+    animation-delay: 70ms;
+  }
+
+  @keyframes die-roll {
+    0% {
+      transform: translateY(-0.2rem) rotate(-17deg) scale(0.82);
+    }
+    65% {
+      transform: rotate(7deg) scale(1.04);
+    }
+    100% {
+      transform: none;
+    }
+  }
+}
