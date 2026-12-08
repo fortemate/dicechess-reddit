@@ -52,18 +52,14 @@ function voiceContext(): AudioContext | null {
   }
 }
 
-function voiceId(bossId: BossId, event: string, index: number): string {
-  return `${bossId}_${event}_${index + 1}`;
-}
-
 function loadBuffer(
   context: AudioContext,
-  id: string,
+  path: string,
 ): Promise<AudioBuffer | undefined> {
-  const cached = buffers.get(id);
+  const cached = buffers.get(path);
   if (cached) return cached;
 
-  const request = fetch(`./voices/${id}.mp3`, {
+  const request = fetch(path, {
     signal: AbortSignal.timeout?.(CLIP_FETCH_TIMEOUT_MS) ?? null,
   })
     .then(async (response) => {
@@ -72,22 +68,21 @@ function loadBuffer(
     })
     .catch(() => undefined)
     .then((buffer) => {
-      if (!buffer) buffers.delete(id);
+      if (!buffer) buffers.delete(path);
       return buffer;
     });
-  buffers.set(id, request);
+  buffers.set(path, request);
   return request;
 }
 
-export async function preloadCharacterVoices(bossId: BossId): Promise<void> {
+export function preloadCharacterVoices(bossId: BossId): void {
   const context = voiceContext();
   const events = CHARACTER_VOICE_LINES[bossId];
   if (!context || !events) return;
 
-  for (const [event, lines] of Object.entries(events)) {
-    for (let index = 0; index < lines.length; index += 1) {
-      if (!canPlayVoices()) return;
-      await loadBuffer(context, voiceId(bossId, event, index));
+  for (const lines of Object.values(events)) {
+    for (const line of lines) {
+      void loadBuffer(context, line.path);
     }
   }
 }
@@ -103,16 +98,17 @@ export function playCharacterVoice(
   event: DialogueEvent,
   text: string | undefined,
 ): boolean {
-  const lines = CHARACTER_VOICE_LINES[bossId]?.[event];
-  const index = lines?.indexOf(text ?? '') ?? -1;
-  if (index < 0) return false;
+  const line = CHARACTER_VOICE_LINES[bossId]?.[event]?.find(
+    (candidate) => candidate.text === text,
+  );
+  if (!line) return false;
   const context = voiceContext();
   if (!context) return false;
 
   stopCharacterVoice();
   const request = playbackRequest;
   const deadline = performance.now() + MAX_PLAYBACK_DELAY_MS;
-  void loadBuffer(context, voiceId(bossId, event, index))
+  void loadBuffer(context, line.path)
     .then((buffer) => {
       if (
         !buffer ||

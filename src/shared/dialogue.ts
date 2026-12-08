@@ -246,7 +246,9 @@ export function pickCharacterLine(
   lastLineId?: string,
   random: () => number = cryptoRandomFloat,
 ): DialogueLine {
-  const pool = CHARACTER_VOICE_LINES[bossId]?.[event] ?? SCRIPTS[bossId][event];
+  const pool =
+    CHARACTER_VOICE_LINES[bossId]?.[event]?.map((line) => line.text) ??
+    SCRIPTS[bossId][event];
   const entries: DialogueLine[] = pool.map((text, index) => ({
     id: `${bossId}_${event}_${index + 1}`,
     bossId,

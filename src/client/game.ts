@@ -255,7 +255,7 @@ function setupVoiceControls(): void {
 function prepareActiveVoices(): void {
   const active = currentRun?.activeGame;
   if (!active || !isCharacterVoiceEnabled()) return;
-  void preloadCharacterVoices(active.opponent.boss.id);
+  preloadCharacterVoices(active.opponent.boss.id);
   if (!isSubmitting) playOpeningVoice(active);
 }
 
@@ -486,7 +486,7 @@ async function applyStartResponse(
   isSubmitting = steps.length > 0;
   applyRunUpdate(rsp.run, rsp.serverNowMs, isSubmitting);
   if (!active) return;
-  if (rsp.stageStarted) void preloadCharacterVoices(active.opponent.boss.id);
+  if (rsp.stageStarted) preloadCharacterVoices(active.opponent.boss.id);
   if (!steps.length) {
     if (rsp.stageStarted) playOpeningVoice(active);
     return;

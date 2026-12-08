@@ -19,12 +19,14 @@ function readVoiceCatalogue() {
   if (!catalogue || typeof catalogue !== 'object' || Array.isArray(catalogue)) {
     throw new Error('Voice catalogue must map characters to event entries');
   }
+  const voices = {};
   for (const [boss, events] of Object.entries(catalogue)) {
     if (!BOSS_IDS.has(boss))
       throw new Error(`Unknown voice character: ${boss}`);
     if (!events || typeof events !== 'object' || Array.isArray(events)) {
       throw new Error(`Invalid voice events for ${boss}`);
     }
+    voices[boss] = {};
     for (const [event, lines] of Object.entries(events)) {
       if (
         !VOICED_EVENTS.has(event) ||
@@ -35,16 +37,17 @@ function readVoiceCatalogue() {
         throw new Error(`Invalid voice entries for ${boss}/${event}`);
       }
 
-      lines.forEach((_, index) => {
-        const clip = `public/voices/${boss}_${event}_${index + 1}.mp3`;
-        const file = statSync(clip, { throwIfNoEntry: false });
+      voices[boss][event] = lines.map((text, index) => {
+        const path = `./voices/${boss}_${event}_${index + 1}.mp3`;
+        const file = statSync(`public/${path}`, { throwIfNoEntry: false });
         if (!file?.isFile() || !file.size) {
-          throw new Error(`Missing or empty voice clip: ${clip}`);
+          throw new Error(`Missing or empty voice clip: ${path}`);
         }
+        return { text, path };
       });
     }
   }
-  return catalogue;
+  return voices;
 }
 
 const targets = {
@@ -81,7 +84,10 @@ const options = {
   target: 'es2023',
   sourcemap: 'linked',
   minify: flags.includes('--minify'),
-  define: { __CHARACTER_VOICE_LINES__: JSON.stringify(readVoiceCatalogue()) },
+  define: {
+    'globalThis.__CHARACTER_VOICE_LINES__':
+      JSON.stringify(readVoiceCatalogue()),
+  },
 };
 
 if (flags.includes('--watch=forever')) {
