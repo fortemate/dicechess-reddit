@@ -39,7 +39,8 @@ export function getAudioContext(): AudioContext | null {
     (window as unknown as { webkitAudioContext?: typeof AudioContext })
       .webkitAudioContext;
   if (!Ctor) return null;
-  return (audioCtx ??= new Ctor());
+  audioCtx ??= new Ctor();
+  return audioCtx;
 }
 
 function tone(
