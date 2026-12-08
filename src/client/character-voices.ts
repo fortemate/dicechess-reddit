@@ -98,6 +98,7 @@ export function playCharacterVoice(
   event: DialogueEvent,
   text: string | undefined,
 ): boolean {
+  stopCharacterVoice();
   const line = CHARACTER_VOICE_LINES[bossId]?.[event]?.find(
     (candidate) => candidate.text === text,
   );
@@ -105,7 +106,6 @@ export function playCharacterVoice(
   const context = voiceContext();
   if (!context) return false;
 
-  stopCharacterVoice();
   const request = playbackRequest;
   const deadline = performance.now() + MAX_PLAYBACK_DELAY_MS;
   const ready = context.state === 'running' ? undefined : context.resume();

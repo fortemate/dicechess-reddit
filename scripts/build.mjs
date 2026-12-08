@@ -36,6 +36,9 @@ function readVoiceCatalogue() {
       ) {
         throw new Error(`Invalid voice entries for ${boss}/${event}`);
       }
+      if (new Set(lines).size !== lines.length) {
+        throw new Error(`Duplicate voice transcripts for ${boss}/${event}`);
+      }
 
       voices[boss][event] = lines.map((text, index) => {
         const path = `./voices/${boss}_${event}_${index + 1}.mp3`;

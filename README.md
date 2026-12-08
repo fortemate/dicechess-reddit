@@ -103,10 +103,10 @@ mise exec -- npm run dev:local
 For builds with a licensed voice pack, put its transcript catalogue at
 `.local/character-voices.json`, and put the clips and their license notices in
 `public/voices/`. The JSON maps a character ID to event names and ordered
-transcript arrays. Supported events are `intro`, `capture_heavy`, `win`, `loss`,
-and `draw`. Name the matching MP3s `<character>_<event>_<index>.mp3` with
-indices starting at `1`. For example, the first `intro` entry under `rolly` goes
-with `rolly_intro_1.mp3`.
+transcript arrays with unique strings per event. Supported events are `intro`,
+`capture_heavy`, `win`, `loss`, and `draw`. Name the matching MP3s
+`<character>_<event>_<index>.mp3` with indices starting at `1`. For example, the
+first `intro` entry under `rolly` goes with `rolly_intro_1.mp3`.
 
 Run the regular build or restart the local dev or playtest watcher after
 changing the pack. The build checks that each transcript has a clip. The voice

@@ -1029,12 +1029,10 @@ function renderTurnMessage(message: string): void {
   document
     .getElementById('btn-dismiss-guide')
     ?.classList.toggle('hidden', !showGuide);
+  const hideDialogue = !isCharacterVoiceEnabled() && (!!message || showGuide);
   document
     .getElementById('opp-bubble')
-    ?.classList.toggle(
-      'hidden',
-      !!message || (showGuide && !isCharacterVoiceEnabled()),
-    );
+    ?.classList.toggle('hidden', hideDialogue);
 }
 
 async function reconcileRunFromServer(): Promise<boolean> {
