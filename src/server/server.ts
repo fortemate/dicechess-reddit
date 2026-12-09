@@ -145,6 +145,7 @@ async function route(
   rspMsg: ServerResponse,
   deps: ServerDeps,
 ): Promise<void> {
+  const startedAt = performance.now();
   const parsedUrl = new URL(reqMsg.url ?? '/', 'http://localhost');
   const endpointPath = parsedUrl.pathname.slice(1);
   const endpoint = endpointPath as Endpoint;
@@ -158,6 +159,18 @@ async function route(
   }
 
   const status = 'status' in rsp ? rsp.status : 200;
+  if (
+    status === 200 &&
+    (endpoint === Endpoint.StartRun || endpoint === Endpoint.SubmitTurn)
+  ) {
+    const serverProcessingMs = performance.now() - startedAt;
+    writeJson(
+      status,
+      { ...rsp, serverProcessingMs, serverNowMs: deps.now() },
+      rspMsg,
+    );
+    return;
+  }
   writeJson(status, rsp, rspMsg);
 }
 

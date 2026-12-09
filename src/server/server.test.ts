@@ -248,6 +248,7 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
   it('starts the player clock after the bot replay acknowledgement and keeps that start across duplicates', async () => {
     const start = await postJson<StartRunRsp>(Endpoint.StartRun, {});
     assert.equal(start.status, 200);
+    assert.ok((start.data.serverProcessingMs ?? -1) >= 0);
     const { run } = start.data;
     // Let Rolly choose any legal reply without a random king capture ending the clock test.
     const openingRoll = ['P', 'P', 'P'] as const;
@@ -271,6 +272,7 @@ describe('Devvit Web server endpoints & full gauntlet lifecycle', () => {
       moves: chooseBotTurn(game.baseFen, game.currentRoll, 'greedy'),
     });
     assert.equal(turn.status, 200);
+    assert.ok((turn.data.serverProcessingMs ?? -1) >= 0);
     const next = turn.data.run.activeGame!;
     const replayMs = botReplayDurationMs(turn.data.lastBotMoves.length);
     assert.ok(replayMs > 0);

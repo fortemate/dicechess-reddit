@@ -16,7 +16,10 @@ import {
   type StartRunRsp,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
-import { botReplayDurationMs } from '../shared/bot-replay.ts';
+import {
+  botReplayDeadlineMs,
+  botReplayDurationMs,
+} from '../shared/bot-replay.ts';
 import {
   DIE_METADATA,
   formatUtcResetCountdown,
@@ -470,7 +473,10 @@ function applyRunUpdate(
   if (run.status === 'in_game') void submitPendingTurn();
 }
 
-async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
+async function applyStartResponse(
+  rsp: StartRunRsp,
+  requestStartedAt: number,
+): Promise<void> {
   const receivedAt = performance.now();
   const active = rsp.run.activeGame;
   const botOpened = active?.plyNumber === 2 && rsp.stageStarted === true;
@@ -489,7 +495,7 @@ async function applyStartResponse(rsp: StartRunRsp): Promise<void> {
     { baseFen: STANDARD_START_FEN, roll: rsp.run.openingRoll },
     active.lastBotMoves,
     active.opponent,
-    replayDeadline(rsp.run, rsp.serverNowMs, receivedAt),
+    replayDeadline(rsp, requestStartedAt, receivedAt),
   );
   if (replayEpoch !== runUpdateEpoch) return;
   isSubmitting = false;
@@ -552,14 +558,17 @@ async function showBotMoves(
 }
 
 function replayDeadline(
-  run: RunState,
-  serverNowMs: number,
+  { run, serverNowMs, serverProcessingMs }: StartRunRsp | SubmitTurnRsp,
+  requestStartedAt: number,
   receivedAt: number,
 ): number | undefined {
   if (!run.activeGame) return undefined;
-  // Use the time sampled just before sending the response, as the clock does.
-  // The server's delivery grace covers transport and local rendering.
-  return receivedAt + (run.activeGame.turnStartedAtMs - serverNowMs);
+  return botReplayDeadlineMs(
+    run.activeGame.turnStartedAtMs - serverNowMs,
+    requestStartedAt,
+    receivedAt,
+    serverProcessingMs,
+  );
 }
 
 function updateHeaderResetCountdown(): void {
@@ -1110,6 +1119,7 @@ async function submitPendingTurn(): Promise<void> {
       void submitPendingTurn();
       return;
     }
+    const requestStartedAt = performance.now();
     const rsp = await postJson<SubmitTurnRsp>(Endpoint.SubmitTurn, {
       guestId: getOrCreateGuestId(),
       runId: run.runId,
@@ -1128,7 +1138,7 @@ async function submitPendingTurn(): Promise<void> {
         rsp.botReplay,
         rsp.lastBotMoves,
         active.opponent,
-        replayDeadline(rsp.run, rsp.serverNowMs, receivedAt),
+        replayDeadline(rsp, requestStartedAt, receivedAt),
       );
     }
     isSubmitting = false;
@@ -1319,6 +1329,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
   stopCharacterVoice();
   isSubmitting = true;
   try {
+    const requestStartedAt = performance.now();
     const rsp = await postJson<StartRunRsp>(Endpoint.StartRun, {
       guestId: getOrCreateGuestId(),
       ...(getGuestNickname() ? { guestNickname: getGuestNickname() } : {}),
@@ -1327,7 +1338,7 @@ async function handleStartOrAdvance(forceNew: boolean): Promise<boolean> {
     lastOutcomeText = '';
     lastOutcomeQuote = '';
     playSoundCue('dice_roll');
-    await applyStartResponse(rsp);
+    await applyStartResponse(rsp, requestStartedAt);
     return true;
   } catch (err) {
     isSubmitting = false;
