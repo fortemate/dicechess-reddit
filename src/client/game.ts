@@ -16,7 +16,10 @@ import {
   type StartRunRsp,
   type SubmitTurnRsp,
 } from '../shared/api.ts';
-import { botReplayDurationMs } from '../shared/bot-replay.ts';
+import {
+  botReplayDeadlineMs,
+  botReplayDurationMs,
+} from '../shared/bot-replay.ts';
 import {
   DIE_METADATA,
   formatUtcResetCountdown,
@@ -27,13 +30,13 @@ import {
   STANDARD_START_FEN,
   utcDayKey,
   type DiePiece,
+  type StageOpponent,
 } from '../shared/daily.ts';
 import { pickCharacterLine, type DialogueEvent } from '../shared/dialogue.ts';
 import {
   getTurnView,
   parseFenBoard,
   replayMicroMoves,
-  type BoardMotionStep,
   type Side,
   type TurnView,
 } from '../shared/engine.ts';
@@ -424,6 +427,7 @@ function applyRunUpdate(
 ): void {
   runUpdateEpoch += 1;
   stopBoardMotion();
+  botReplayLabel = '';
   const promoDialog = document.getElementById(
     'promo-dialog',
   ) as HTMLDialogElement | null;
@@ -473,31 +477,25 @@ async function applyStartResponse(
   rsp: StartRunRsp,
   requestStartedAt: number,
 ): Promise<void> {
+  const receivedAt = performance.now();
   const active = rsp.run.activeGame;
-  const steps =
-    active && rsp.stageStarted && active.plyNumber === 2
-      ? replayMicroMoves(
-          STANDARD_START_FEN,
-          rsp.run.openingRoll,
-          active.lastBotMoves,
-        )
-      : [];
+  const botOpened = active?.plyNumber === 2 && rsp.stageStarted === true;
 
-  isSubmitting = steps.length > 0;
+  isSubmitting = botOpened;
   applyRunUpdate(rsp.run, rsp.serverNowMs, isSubmitting);
   if (!active) return;
   if (rsp.stageStarted) preloadCharacterVoices(active.opponent.boss.id);
-  if (!steps.length) {
+  if (!botOpened) {
     if (rsp.stageStarted) playOpeningVoice(active);
     return;
   }
 
   const replayEpoch = runUpdateEpoch;
   await showBotMoves(
-    steps,
-    active.opponent.playerColor,
-    active.opponent.boss.name,
-    replayDeadline(rsp.run, rsp.serverNowMs, requestStartedAt),
+    { baseFen: STANDARD_START_FEN, roll: rsp.run.openingRoll },
+    active.lastBotMoves,
+    active.opponent,
+    replayDeadline(rsp, requestStartedAt, receivedAt),
   );
   if (replayEpoch !== runUpdateEpoch) return;
   isSubmitting = false;
@@ -508,11 +506,13 @@ async function applyStartResponse(
 }
 
 async function showBotMoves(
-  steps: readonly BoardMotionStep[],
-  side: Side,
-  bossName: string,
+  { baseFen, roll }: NonNullable<SubmitTurnRsp['botReplay']>,
+  moves: readonly string[],
+  { boss, playerColor }: StageOpponent,
   deadline?: number,
 ): Promise<void> {
+  const steps = replayMicroMoves(baseFen, roll, moves);
+  if (steps.length !== moves.length) return;
   const availableMs =
     deadline === undefined ? undefined : deadline - performance.now();
   if (
@@ -520,28 +520,55 @@ async function showBotMoves(
     availableMs < botReplayDurationMs(steps.length)
   )
     return;
-  const finished = animateBoardMoves(steps, side, 'bot');
+  const botColor = playerColor === 'w' ? 'b' : 'w';
+  const diceLabel = `${boss.name}'s dice`;
+  const replayEpoch = runUpdateEpoch;
+  const finished = animateBoardMoves(steps, playerColor, {
+    onRoll: () => {
+      botReplayLabel = steps.length
+        ? `${boss.name} is rolling…`
+        : `${boss.name} passes · no legal moves`;
+      renderTurnMessage(botReplayLabel);
+      renderDiceTray(
+        roll,
+        botColor,
+        { remainingDice: roll.join('') },
+        diceLabel,
+        true,
+      );
+      playSoundCue('dice_roll');
+    },
+    onMove: (index) => {
+      botReplayLabel = `${boss.name} is moving…`;
+      renderTurnMessage(botReplayLabel);
+      renderDiceTray(roll, botColor, steps[index]!, diceLabel);
+    },
+  });
   if (!finished) return;
   const stopAtDeadline =
     availableMs === undefined
       ? undefined
       : window.setTimeout(stopBoardMotion, availableMs);
-  botReplayLabel = `${bossName} is moving…`;
-  renderTurnMessage(botReplayLabel);
-  await finished;
-  window.clearTimeout(stopAtDeadline);
-  botReplayLabel = '';
+  try {
+    await finished;
+  } finally {
+    window.clearTimeout(stopAtDeadline);
+    if (runUpdateEpoch === replayEpoch) botReplayLabel = '';
+  }
 }
 
 function replayDeadline(
-  run: RunState,
-  serverNowMs: number,
+  { run, serverNowMs, serverProcessingMs }: StartRunRsp | SubmitTurnRsp,
   requestStartedAt: number,
+  receivedAt: number,
 ): number | undefined {
   if (!run.activeGame) return undefined;
-  // The server sampled its time during this request. Using the full request
-  // duration as an upper bound keeps playback inside the server clock allowance.
-  return requestStartedAt + (run.activeGame.turnStartedAtMs - serverNowMs);
+  return botReplayDeadlineMs(
+    run.activeGame.turnStartedAtMs - serverNowMs,
+    requestStartedAt,
+    receivedAt,
+    serverProcessingMs,
+  );
 }
 
 function updateHeaderResetCountdown(): void {
@@ -664,7 +691,8 @@ function renderActiveGame(run: RunState): void {
   );
 
   renderBoard(turnView, playerColor, active.lastBotMoves);
-  renderDiceTray(active.currentRoll, playerColor, turnView);
+  if (!botReplayLabel)
+    renderDiceTray(active.currentRoll, playerColor, turnView);
   renderTurnActions(turnView);
   updateClockDisplay();
 }
@@ -969,14 +997,21 @@ function applyLocalMicroMove(uci: string): void {
 function renderDiceTray(
   roll: readonly [DiePiece, DiePiece, DiePiece],
   side: Side,
-  turnView: TurnView,
+  {
+    playableDice,
+    remainingDice,
+  }: { playableDice?: string; remainingDice: string },
+  label = 'Your dice',
+  rolling = false,
 ): void {
   const tray = document.getElementById('dice-tray');
   if (!tray) return;
+  tray.setAttribute('aria-label', label);
+  tray.classList.toggle('rolling', rolling);
   tray.replaceChildren();
 
-  const playablePool = [...turnView.playableDice];
-  const remainingPool = [...turnView.remainingDice];
+  const playablePool = [...(playableDice ?? '')];
+  const remainingPool = [...remainingDice];
 
   for (const face of roll) {
     const remIdx = remainingPool.indexOf(face);
@@ -987,9 +1022,10 @@ function renderDiceTray(
     const isPlayable = !isSpent && playIdx !== -1;
     if (isPlayable) playablePool.splice(playIdx, 1);
 
-    const unspentState = isPlayable ? 'playable' : 'unavailable';
-    const state = isSpent ? 'spent' : unspentState;
-    tray.append(createDie(face, side, state));
+    const playerDieState = isPlayable ? 'playable' : 'unavailable';
+    const unspentState =
+      playableDice === undefined ? undefined : playerDieState;
+    tray.append(createDie(face, side, isSpent ? 'spent' : unspentState));
   }
 }
 
@@ -1099,14 +1135,10 @@ async function submitPendingTurn(): Promise<void> {
     await boardMotionFinished();
     if (requestEpoch === runUpdateEpoch && rsp.botReplay) {
       await showBotMoves(
-        replayMicroMoves(
-          rsp.botReplay.baseFen,
-          rsp.botReplay.roll,
-          rsp.lastBotMoves,
-        ),
-        active.opponent.playerColor,
-        active.opponent.boss.name,
-        replayDeadline(rsp.run, rsp.serverNowMs, requestStartedAt),
+        rsp.botReplay,
+        rsp.lastBotMoves,
+        active.opponent,
+        replayDeadline(rsp, requestStartedAt, receivedAt),
       );
     }
     isSubmitting = false;

@@ -132,8 +132,13 @@ export type StartRunReq = {
   readonly forceNew?: boolean;
 };
 
-export type StartRunRsp = {
+type TurnResponseTiming = {
   readonly serverNowMs: number;
+  /** Time spent handling the request before sampling serverNowMs. */
+  readonly serverProcessingMs?: number;
+};
+
+export type StartRunRsp = TurnResponseTiming & {
   readonly run: RunState;
   readonly resumed: boolean;
   readonly stageStarted?: boolean;
@@ -155,8 +160,7 @@ export type BeginTurnClockRsp = {
   readonly revision: number;
 };
 
-export type SubmitTurnRsp = {
-  readonly serverNowMs: number;
+export type SubmitTurnRsp = TurnResponseTiming & {
   readonly run: RunState;
   readonly lastPlayerMoves: readonly string[];
   readonly lastBotMoves: readonly string[];

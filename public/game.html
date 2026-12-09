@@ -475,6 +475,10 @@
       .match-roll .dice {
         grid-area: 1 / 1;
         justify-content: flex-start;
+        min-inline-size: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
       }
       #btn-undo {
         grid-area: 1 / 2;
@@ -958,11 +962,11 @@
 
         <div class="match-play">
           <div class="match-roll">
-            <div
+            <fieldset
               class="dice"
               id="dice-tray"
-              aria-label="Active Turn Dice"
-            ></div>
+              aria-label="Your dice"
+            ></fieldset>
             <button class="icon-btn hidden" id="btn-undo" type="button">
               Undo
             </button>
