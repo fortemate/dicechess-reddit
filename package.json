@@ -24,7 +24,7 @@
     "watch": "sh -c 'trap \"kill 0\" exit; npm run build:client -- --watch=forever& npm run build:server -- --watch=forever& wait' --"
   },
   "dependencies": {
-    "@devvit/web": "0.15.7",
+    "@devvit/web": "0.15.8",
     "@fortemate/dicechess-engine": "0.19.3"
   },
   "devDependencies": {
